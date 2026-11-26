@@ -111,10 +111,15 @@ test('essay file ownership, teacher review, AI drafts and reset preserve manual 
   const scorebook = { documentId: bookId, metadata, key };
   await assert.rejects(data.reviewEssay(teacher, { id: submitted.id, expected: row, context: scope, review: { teacherScore: '', teacherMaxScore: 10 }, scorebook }), /không hợp lệ/);
   store.put(`${root}/scorebooks/${bookId}`, { ...metadata, columnWidths: [80], edits: { [key]: '8.0' }, scoreSources: { [key]: { source: 'manual' } } });
-  const reviewed = await data.reviewEssay(teacher, { id: submitted.id, expected: row, context: scope, review: { teacherScore: 0, teacherMaxScore: 10 }, scorebook });
+  const annotations={version:1,fileId:row.fileId,submittedAt:row.submittedAt || 0,pages:{1:[{kind:'pen',color:'#dc2626',width:3,points:[{x:100,y:200},{x:200,y:210}]}]}};
+  await assert.rejects(data.reviewEssay(teacher,{id:submitted.id,expected:row,context:scope,review:{teacherScore:0,teacherMaxScore:10,teacherAnnotations:{...annotations,fileId:'changed'}},scorebook}),/khớp tệp/);
+  const reviewed = await data.reviewEssay(teacher, { id: submitted.id, expected: row, context: scope, review: { teacherScore: 0, teacherMaxScore: 10,teacherAnnotations:annotations }, scorebook });
+  assert.deepEqual(store.get(path).teacherAnnotations,annotations);
   assert.equal(reviewed.status, 'existing'); assert.equal(store.get(`${root}/scorebooks/${bookId}`).edits[key], '8.0');
   await data.aiDraft(teacher, { id: submitted.id, fileId: row.fileId, patch: { aiScore: 9, status: 'ai_graded' } });
   assert.equal(store.get(path).status, 'teacher_reviewed');
+  const qualitative=await data.reviewEssay(teacher,{id:submitted.id,expected:store.get(path),context:scope,review:{teacherAssessment:'B+',teacherComment:'Bài ôn tập'},scorebook});
+  assert.equal(qualitative.status,'noTarget');assert.equal(store.get(path).teacherScore,null);assert.equal(store.get(path).teacherAssessment,'B+');assert.equal(store.get(`${root}/scorebooks/${bookId}`).edits[key],'8.0');
   const result = await data.resetEssays(teacher, { context: scope, attempts: [{ id: submitted.id, kind: 'handwritten_submissions', expected: store.get(path) }] });
   assert.equal(result.preserved, 1); assert.equal(store.get(path), undefined); assert.equal(store.get(`${root}/scorebooks/${bookId}`).edits[key], '8.0');
   store.put(path, row); store.put(`${root}/scorebooks/${bookId}`, { ...metadata, edits: { [key]: '9.0' }, scoreSources: { [key]: { source: 'quiz', quizId: 'manual', attemptId: submitted.id, attemptKind: 'handwritten_submissions' } } });

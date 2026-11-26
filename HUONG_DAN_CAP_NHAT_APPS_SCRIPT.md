@@ -1,8 +1,60 @@
 # HƯỚNG DẪN CẬP NHẬT GOOGLE APPS SCRIPT
 
+## Chờ phát hành: sửa đồng bộ hồ sơ — 17/11/2026
+
+Đã lưu mã `2026-11-17-registration-sync-parent-v21` vào Code.gs của dự án đăng ký. Bổ sung chuyển tiếp `getParent()` ở wrapper ánh xạ cột để sửa lỗi đồng bộ `sheet.getParent is not a function`. 32 kiểm thử liên quan, cú pháp và lint đạt. Production vẫn là Google 59 / v20; bước phát hành v21 đang chờ xác nhận riêng do bộ phê duyệt tự động từ chối. Giữ deployment, URL và quyền hiện có. Xem báo cáo `BAO_CAO_SUA_DONG_BO_SHEET_2026-11-17.md` ở checkout chính.
+
+## Đã triển khai: ghi nhớ đăng nhập — 28/10/2026
+
+Endpoint máy chủ chính đã trả `2026-10-27-remember-login-v20`, giữ URL và quyền hiện có. Thêm describe/resume phiên thiết bị qua bridge tin cậy; xác thực lại tài khoản và phiên bản mật khẩu/phân công trước khi cấp phiên. Bản v19 trước sửa đã sao lưu. API Netlify và Cloudflare đã cập nhật; phiên thiết bị lưu riêng ở Netlify Blobs để tránh quota Firestore. Xem `BAO_CAO_SUA_GHI_NHO_DANG_NHAP_2026-10-28.md`.
+
+## Đã triển khai: nhận xét bài ôn tập — 26/10/2026
+
+Máy chủ chính hiện là `2026-10-26-essay-practice-v19`, **Google 55**. Có biểu điểm vẫn chấm đúng biểu điểm; bài ôn tập không có biểu điểm nhận xét A+, A, B+, B, C+, C. Nếu chưa có đáp án, AI tự giải từ đề đủ dữ kiện để đối chiếu. Không bắt học sinh chép lại đề; ghép theo số câu và báo phần chưa chắc chắn. Đã thử PDF mẫu qua Gemini thật, nhận A+ sau 1,970 giây. Xem [báo cáo nhận xét ôn tập](./BAO_CAO_NHAN_XET_ON_TAP_2026-10-26.md). Giữ nguyên URL, quyền và Script Properties.
+
+## Đã triển khai: tải và chấm bài — 26/10/2026
+
+Máy chủ chính hiện là `2026-10-26-essay-fast-v18`, **Google 54**, cùng deployment và quyền hiện có. Bài nhỏ gửi trực tiếp tới Gemini, bài lớn chờ Files API xử lý xong. Chấm nháp ưu tiên Flash Lite. PDF mẫu trả kết quả sau 3,327 giây; đây không phải cam kết tốc độ cho bài thật. Netlify `6adf0fff40ec5c9866ec61f3` đã cập nhật hai function essay. Xem [báo cáo tải và chấm bài](./BAO_CAO_TAI_VA_CHAM_BAI_2026-10-26.md).
+
+## Đã triển khai: nhận đúng tên Admin — 26/10/2026
+
+Máy chủ chính hiện là `2026-10-26-admin-login-alias-v17`, **Google 53**, trên deployment và URL hiện có. Đăng nhập chung nhận cả `admin` và tên cũ `addmin`, cùng xác thực qua mật khẩu Admin hiện có. Cả hai tên được dành riêng để không tạo nhầm tài khoản giáo viên. Không thay mật khẩu hoặc Script Properties. Đã thử đăng nhập bằng tài khoản chủ dự án cung cấp trên cả local và production, đều vào được trang quản trị. Bản này chỉ cập nhật Apps Script; frontend Cloudflare vẫn là bản `c3982caa` đã xuất bản. Gói nguồn và bản v16 trước sửa nằm trong `apps-script/ban-trien-khai-2026-10-26-dang-nhap-admin/`.
+
+## Đã triển khai: tạo câu hỏi nhanh — 25/10/2026
+
+Theo yêu cầu trực tiếp của chủ dự án, đã triển khai `2026-10-25-quiz-fast-v16` thành **Google 52**, giữ deployment và URL cũ. GET `/exec` đã trả đúng phiên bản v16. Chế độ ôn tập nhanh ưu tiên Flash Lite và giảm mức suy nghĩ; khi Gemini trả 503 thì chuyển model thay vì thử tiếp nhiều key trên model quá tải. Gói v16 ở `apps-script/ban-trien-khai-2026-10-25-tao-cau-hoi-nhanh/may-chu-chinh/Code.gs`, kèm bản v15 trước sửa trong thư mục `truoc-sua`. Không đổi quyền, Script Properties, Sheet, Drive hoặc dự án đăng ký. Xem [báo cáo tạo câu hỏi nhanh](./BAO_CAO_TAO_CAU_HOI_NHANH_2026-10-25.md).
+
 Hệ thống hiện có **2 dự án Google Apps Script đang sử dụng**. Không dán tất cả file vào chung một dự án.
 
 Theo lựa chọn bảo mật ngày 05/10/2026, hai bộ mã nguồn trong `apps-script/` và các tệp `.gs` được giữ riêng trên máy, không đưa nội dung lên GitHub. File `up-github.bat` đã được chỉnh để loại chúng khỏi các lần cập nhật; cần tự sao lưu bộ mã này và cập nhật trực tiếp trên Google Apps Script. Các bản mã từng đưa lên GitHub trước đó vẫn còn trong lịch sử Git; lượt chỉnh này không viết lại lịch sử.
+
+## Đã triển khai: xem và chấm bài tự luận — 25/10/2026
+
+Nguồn local `apps-script/code_hoclieu.gs` hiện là `2026-10-25-essay-annotations-v15`, bổ sung đọc ảnh/PDF bài nộp theo phần qua bridge có kiểm tra quyền. Bản đóng gói ở `apps-script/ban-trien-khai-2026-10-25-cham-tu-luan/may-chu-chinh/Code.gs`. Sau xác nhận rõ của chủ dự án, đã triển khai **v15 / Google 51**, giữ URL hiện có; GET `/exec` đã trả đúng mã mới. Bản trước là v14 / Google 50.
+
+Chức năng chấm trực tiếp cần cập nhật Apps Script chính, backend Netlify và frontend Cloudflare theo thứ tự trong [báo cáo thẻ Học sinh](./BAO_CAO_CHAM_BAI_HOC_SINH_2026-10-25.md). Không cần sửa Apps Script đăng ký, thêm key hoặc đổi URL/Sheet/Drive. V15 giữ chức năng đăng nhập chung v14.
+
+Function `essay-work` của backend Netlify cũng đã cập nhật tại deployment `6add03b35eff6bba406e1412`, giữ nguyên 56 file web, 11 function còn lại và hai lịch chạy hiện có. Đã mở thành công bài ảnh thật từ giao diện localhost qua backend mới. Chưa phát hành các thay đổi giao diện mới lên Cloudflare/GitHub trong lượt triển khai máy chủ này. Bản sao và metadata để phục hồi nằm tại `.test-tools/essay-deployment-20261025/` (ngoài Git).
+
+## Cập nhật đăng nhập chung — 25/10/2026
+
+Trước cập nhật, endpoint máy chủ chính chạy `2026-10-24-weekly-essay-v13`. Giao diện đăng nhập chung gọi `loginAccount`, chỉ có trong bản nguồn mới `2026-10-24-unified-login-v14`. Lỗi “không đúng action hoặc thiếu base64” hoặc “chưa hỗ trợ thao tác xuất” khi đăng nhập là do thiếu chức năng này ở **Apps Script máy chủ chính**.
+
+Sau khi được chủ dự án đồng ý, đã triển khai **phiên bản Google 50** ngày 25/10/2026, giữ nguyên deployment và URL. Endpoint thật trả `2026-10-24-unified-login-v14`; đã thử lại bằng thông tin tài khoản người dùng nhập sẵn trên local và vào được giao diện giáo viên. Bản trước là Google 49 / v13; mã và thông tin khôi phục nằm ở `.test-tools/apps-script-before-login-v14-20261025/` (ngoài Git).
+
+1. Lấy toàn bộ nội dung `apps-script/code_hoclieu.gs` (hoặc bản đóng gói giống hệt ở `apps-script/ban-trien-khai-2026-10-25-dang-nhap/may-chu-chinh/Code.gs`) thay vào `Code.gs` của máy chủ chính. Không dùng bản đóng gói Gemini ngày 19/10 vì bản đó chưa có đăng nhập chung.
+2. Giữ Script Properties, ID Sheet/Drive và URL hiện tại. Chọn **Deploy → Manage deployments → Edit → New version → Deploy**, dùng tài khoản sở hữu như deployment đang có.
+3. Mở lại URL `/exec` của máy chủ chính; phải thấy `2026-10-24-unified-login-v14`, rồi thử đăng nhập bằng tài khoản đã được cấp. Chỉ lưu mã mà không triển khai phiên bản mới sẽ chưa sửa được lỗi.
+
+Riêng lỗi đăng nhập chung này và chức năng in lại học bạ năm cũ không yêu cầu sửa Apps Script đăng ký học sinh. Mã `.gs` tiếp tục chỉ giữ riêng trên máy. Cập nhật GitHub hoặc website không tự cập nhật Apps Script. Website Cloudflare đã được cập nhật qua GitHub Actions, run `40116806908` thành công; xem `GITHUB_CLOUDFLARE.md`. Không phát hành các thay đổi ứng dụng hoặc backend Netlify trong lượt này.
+
+## Cập nhật Gemini ngày 19/10/2026
+
+Máy chủ chính đã triển khai **phiên bản Google 48**, mã `2026-10-19-gemini-3-8-v12`, trên deployment và URL hiện có. Theo yêu cầu mới, dùng **Gemini 3.8 Flash đầu tiên, bỏ hẳn Gemini 4 Argon khỏi danh sách thử** ở cả client và server. Giữ cơ chế dự phòng key và model cũ. Dự án đăng ký vẫn dùng phiên bản 55 / `2026-10-14-script-review-v15`.
+
+Gemini ưu tiên model mới, thử key đúng môn → key chung → key môn khác còn khả dụng trước khi lùi model; giữ trạng thái bật/tắt và giới hạn lượt/ngày. Key trùng chỉ thử một lần. Model nội dung và model tạo ảnh có danh sách riêng. Các lỗi quota/không có model được tạm ghi nhớ để tránh thử lặp, rồi tự thử lại khi hết thời gian chờ. Không lưu model dự phòng cũ làm ưu tiên cho lần sau.
+
+Bộ mã hiện tại nằm ở `apps-script/code_hoclieu.gs`; bản đóng gói ở `apps-script/ban-trien-khai-2026-10-19-gemini/`. Xem [báo cáo đáp án và Gemini](./BAO_CAO_DAP_AN_VA_GEMINI_2026-10-19.md) về key thực tế, kết quả kiểm tra và giới hạn xác nhận. Mã Apps Script tiếp tục được giữ riêng ngoài Git. Giao diện đáp án đã sửa trên local; chưa phát hành frontend lên Netlify trong lượt này.
 
 ## Bản mã nguồn rà soát ngày 14/10/2026
 

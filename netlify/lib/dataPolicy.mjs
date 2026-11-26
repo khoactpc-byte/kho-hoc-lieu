@@ -1,17 +1,19 @@
 import { SCOREBOOK_SOURCE_FILE, QUICK_SCORE_SUBJECTS } from '../../src/config/scorebookDomain.js';
 import { extractSchoolYearFromText } from '../../src/utils/schoolYearText.js';
+import { getStudentSchoolCode, normalizeSchoolCode } from '../../src/utils/schoolClasses.js';
 import { PRIMARY_SCOREBOOK_SOURCE, PRIMARY_TERMS, PRIMARY_QUALITIES, PRIMARY_SUBJECT_LEVELS, PRIMARY_QUALITY_LEVELS, PRIMARY_YEAR_LEVELS, primarySubjectsForGrade, primaryHasTest, normalizePrimaryScore } from '../../src/utils/primaryAcademic.js';
 export const fail = (ok, status, message) => { if (!ok) throw Object.assign(new Error(message), { status }); };
 export const documentId = value => { fail(typeof value === 'string' && value.length > 0 && value.length <= 300 && !value.includes('/') && !['.', '..', '__proto__', 'constructor', 'prototype'].includes(value), 400, 'Mã dữ liệu không hợp lệ.'); return value; };
-export const teacherScope = (actor, data) => fail(actor.role === 'admin' || actor.role === 'teacher' && actor.schoolCode === data.schoolCode && actor.grades?.map(String).includes(String(data.grade)) && actor.subjects?.includes(data.subject), 403, 'Chưa được phân công phạm vi này.');
+export const teacherScope = (actor, data) => fail(actor.role === 'admin' || actor.role === 'teacher' && actor.schoolCode === (normalizeSchoolCode(data?.schoolCode) || getStudentSchoolCode(data)) && actor.grades?.map(String).includes(String(data.grade)) && actor.subjects?.includes(data.subject), 403, 'Chưa được phân công phạm vi này.');
 export function writable(settings, schoolYear) {
   fail(!settings.maintenance?.active, 423, 'Hệ thống đang sao lưu hoặc phục hồi.');
   fail(extractSchoolYearFromText(schoolYear, '') === schoolYear, 400, 'Năm học không hợp lệ.');
   fail(!settings.inputYearLocks?.[schoolYear], 423, 'Năm học đang khóa nhập liệu.');
 }
 export function activeStudent(actor, profile, settings) {
+  const profileSchoolCode = normalizeSchoolCode(profile?.schoolCode) || getStudentSchoolCode(profile);
   fail(actor.role === 'student' && profile && profile.status !== 'dropped' && profile.accessCode === actor.accessCode
-    && profile.schoolCode === actor.schoolCode && extractSchoolYearFromText(profile.schoolYear, '') === actor.schoolYear
+    && profileSchoolCode === actor.schoolCode && extractSchoolYearFromText(profile.schoolYear, '') === actor.schoolYear
     && String(profile.className || '').match(/^[1-9]\d*/)?.[0] === actor.grade, 403, 'Hồ sơ đã thay đổi. Đăng nhập lại.');
   fail(extractSchoolYearFromText(settings.schoolYear, '') === actor.schoolYear, 403, 'Chỉ được nộp trong năm học hiện tại.');
   writable(settings, actor.schoolYear);

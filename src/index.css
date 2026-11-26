@@ -2420,7 +2420,18 @@ ul.pdf-import-warnings { padding-left: 30px; list-style: disc; }
 .lesson-formatted figure { max-width: 100%; margin: .8em 0; text-align: center; break-inside: avoid; }
 .lesson-formatted figcaption { margin-top: .35em; font-size: .9em; line-height: 1.45; color: #475569; }
 .lesson-formatted table { border-collapse: collapse; max-width: 100%; margin-block: .7em; }
-.lesson-formatted th, .lesson-formatted td { padding: .4em .6em; vertical-align: top; }
+.lesson-formatted th, .lesson-formatted td,
+.student-content table th, .student-content table td { border: 1px solid #cbd5e1; padding: .45em .65em; vertical-align: top; }
+.lesson-formatted thead th, .student-content table thead th, .student-content table tr:first-child th { background: #eff6ff; color: #1e3a8a; font-weight: 700; }
+.lesson-formatted blockquote, .student-content blockquote, .lesson-formatted .lesson-remember, .student-content .lesson-remember {
+  margin: .75em 0;
+  padding: .7em .95em;
+  border: 1.5px solid #93c5fd;
+  border-left: 4px solid #2563eb;
+  border-radius: 8px;
+  background: #f8fbff;
+  color: #0f172a;
+}
 .lesson-normalize-backdrop { position: fixed; inset: 0; z-index: 130; display: flex; align-items: center; justify-content: center; padding: 16px; background: #0f172ab3; }
 .lesson-normalize-dialog { display: flex; flex-direction: column; width: min(1050px, 100%); max-height: 94dvh; overflow: hidden; border-radius: 14px; background: white; box-shadow: 0 20px 80px #0f172a55; }
 .lesson-normalize-dialog > header { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 8px 12px; padding: 10px 20px; border-bottom: 1px solid #e2e8f0; }
@@ -2562,8 +2573,14 @@ ul.pdf-import-warnings { padding-left: 30px; list-style: disc; }
 }
 
 .student-content mjx-container, .teacher-content mjx-container, .ai-response-content mjx-container { font-size: 112% !important; max-width: 100%; }
+.student-content mjx-container:not([display="true"]), .teacher-content mjx-container:not([display="true"]), .ai-response-content mjx-container:not([display="true"]) { max-width: 100%; overflow-x: auto; overflow-y: hidden; vertical-align: middle; }
 .student-content mjx-container[display="true"], .teacher-content mjx-container[display="true"], .ai-response-content mjx-container[display="true"] { padding: 0.75rem 0; overflow-x: auto; overflow-y: hidden; }
 .student-content mjx-container[jax="CHTML"] { line-height: 1.25; }
+.lesson-card[data-loading="true"] #lesson-section > p { display: none; }
+@media (max-width: 639px) {
+  .student-content mjx-container, .ai-response-content mjx-container { font-size: 104% !important; }
+  .student-portal .lesson-layout-select { display: none; }
+}
 .student-content .teacher-only { display: none !important; }
 .rich-editor .teacher-only, .teacher-content .teacher-only { display: block; background-color: #fff1f2; padding: 25px 15px 15px; border-radius: 8px; border: 2px dashed #f43f5e; margin-top: 20px; position: relative; }
 .rich-editor .teacher-only::before, .teacher-content .teacher-only::before { content: "CHỈ GIÁO VIÊN THẤY (ĐÁP ÁN BỊ ẨN VỚI HỌC SINH)"; position: absolute; top: -12px; left: 15px; background: #f43f5e; color: white; padding: 4px 12px; border-radius: 12px; font-size: 11px; font-weight: 900; }
@@ -3059,8 +3076,8 @@ ul.pdf-import-warnings { padding-left: 30px; list-style: disc; }
 .learning-week-quiz-pending { color:#e11d48; }
 .learning-week-context { margin:0; padding:0 2px; color:#475569; font-size:12px; }
 @container(max-width:759px) {
-  .learning-week-list { grid-template-columns:minmax(0,1fr); }
-  .learning-week-row { min-height:38px; }
+  .learning-week-list { grid-template-columns:minmax(0,1fr); gap:8px; }
+  .learning-week-row { min-height:44px; padding:8px 12px; }
 }
 
 .student-search-grid { display:grid; grid-template-columns:minmax(0,1fr); gap:8px 20px; }

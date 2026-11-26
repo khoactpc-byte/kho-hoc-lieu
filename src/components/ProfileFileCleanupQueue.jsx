@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, onSnapshot, query, where } from '../services/coreFirestore';
 import { appId, db } from '../config/firebase';
 import { belongsToEducationLevel } from '../utils/educationLevels';
 import { profileCleanupMessage, retryProfileFileCleanup } from '../services/profileFileCleanup';

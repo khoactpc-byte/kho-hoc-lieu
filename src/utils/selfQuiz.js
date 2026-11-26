@@ -14,12 +14,13 @@ export const normalizeQuizText = (text = '') =>
     .replace(/\n{3,}/g, '\n\n'))
     .trim();
 
-const cleanGeneratedQuizText = (text = '') =>
-  mapOutsideQuizMath(normalizeQuizText(text), prose => prose
-    .replace(/\s+(?:Câu|Cau|Question)\s*$/i, '')
-    .replace(/\s+(?:Câu|Cau|Question)\s+\d{1,3}\s*[:.)-]?\s*$/i, '')
-    .replace(/\s+(?:Câu|Cau|Question)\s+\d{1,3}\s*[:.)-]\s+.*$/i, ''))
-    .trim();
+const cleanGeneratedQuizText = (text = '', { stripTrailingMarker = false } = {}) =>
+  mapOutsideQuizMath(normalizeQuizText(text), prose => {
+    const cleaned = prose
+      .replace(/\s+(?:Câu|Cau|Question)\s*$/i, '')
+      .replace(/\s+(?:Câu|Cau|Question)\s+\d{1,3}\s*[:.)-]?\s*$/i, '');
+    return stripTrailingMarker ? cleaned.replace(/\s+(?:Câu|Cau|Question)\s+\d{1,3}\s*[:.)-]\s+.*$/, '') : cleaned;
+  }).trim();
 
 export const getDefaultSelfQuizDraft = () => ({
   questions: [],
@@ -168,7 +169,7 @@ const readQuestionLine = (line = '') => {
   if (!match) return null;
   return {
     number: String(Number(match[1])),
-    text: cleanGeneratedQuizText(line.slice(match[0].length))
+    text: cleanGeneratedQuizText(line.slice(match[0].length), { stripTrailingMarker: true })
   };
 };
 
@@ -177,7 +178,7 @@ const readOptionLine = (line = '') => {
   if (!match) return null;
   const id = match[1].toLowerCase();
   if (!SELF_QUIZ_OPTION_IDS.includes(id)) return null;
-  return { id, text: cleanGeneratedQuizText(match[2]) };
+  return { id, text: cleanGeneratedQuizText(match[2], { stripTrailingMarker: true }) };
 };
 
 export const parseSelfQuizFromHtml = (html = '') => {
@@ -297,28 +298,8 @@ export const shuffleArray = (items = []) => {
   return arr;
 };
 
-export const normalizeSelfQuizDraft = (draft) => ({
-  shuffleQuestions: !!draft.shuffleQuestions,
-  shuffleOptions: !!draft.shuffleOptions,
-  showScoreAfterSubmit: draft.showScoreAfterSubmit !== false,
-  allowRetake: draft.allowRetake !== false,
-  requirePassingScore: !!draft.requirePassingScore,
-  passingPercent: Math.min(100, Math.max(0, Number(draft.passingPercent) || 0)),
-  questionCountPerAttempt: Math.max(0, Number(draft.questionCountPerAttempt || draft.questionsPerAttempt || 0)),
-  questionBank: Array.isArray(draft.questionBank) ? draft.questionBank.map((q, idx) => {
-    const correctOptionId = String(q.correctOptionId || '').trim().toLowerCase();
-    return {
-      id: q.id || makeId(`qb${idx + 1}`),
-      text: cleanGeneratedQuizText(q.text),
-      options: SELF_QUIZ_OPTION_IDS.map(id => ({
-        id,
-        text: cleanGeneratedQuizText(q.options?.find(opt => String(opt.id || '').trim().toLowerCase() === id)?.text || '')
-      })),
-      correctOptionId: SELF_QUIZ_OPTION_IDS.includes(correctOptionId) ? correctOptionId : '',
-      points: Math.max(0.25, Number(q.points) || 1)
-    };
-  }).filter(q => q.text && q.options.filter(opt => opt.text).length >= 2) : [],
-  questions: (draft.questions || [])
+export const normalizeSelfQuizDraft = (draft) => {
+  const questions = (draft.questions || [])
     .map((q, idx) => {
       const correctOptionId = String(q.correctOptionId || '').trim().toLowerCase();
       return {
@@ -332,8 +313,32 @@ export const normalizeSelfQuizDraft = (draft) => ({
         points: Math.max(0.25, Number(q.points) || 1)
       };
     })
-    .filter(q => q.text && q.options.filter(opt => opt.text).length >= 2)
-});
+    .filter(q => q.text && q.options.filter(opt => opt.text).length >= 2);
+  const rawCount = Math.floor(Math.max(0, Number(draft.questionCountPerAttempt || draft.questionsPerAttempt || 0)));
+  return {
+    shuffleQuestions: !!draft.shuffleQuestions,
+    shuffleOptions: !!draft.shuffleOptions,
+    showScoreAfterSubmit: draft.showScoreAfterSubmit !== false,
+    allowRetake: draft.allowRetake !== false,
+    requirePassingScore: !!draft.requirePassingScore,
+    passingPercent: Math.min(100, Math.max(0, Number(draft.passingPercent) || 0)),
+    questionCountPerAttempt: rawCount > 0 && questions.length > 0 ? Math.min(rawCount, questions.length) : rawCount,
+    questionBank: Array.isArray(draft.questionBank) ? draft.questionBank.map((q, idx) => {
+      const correctOptionId = String(q.correctOptionId || '').trim().toLowerCase();
+      return {
+        id: q.id || makeId(`qb${idx + 1}`),
+        text: cleanGeneratedQuizText(q.text),
+        options: SELF_QUIZ_OPTION_IDS.map(id => ({
+          id,
+          text: cleanGeneratedQuizText(q.options?.find(opt => String(opt.id || '').trim().toLowerCase() === id)?.text || '')
+        })),
+        correctOptionId: SELF_QUIZ_OPTION_IDS.includes(correctOptionId) ? correctOptionId : '',
+        points: Math.max(0.25, Number(q.points) || 1)
+      };
+    }).filter(q => q.text && q.options.filter(opt => opt.text).length >= 2) : [],
+    questions
+  };
+};
 
 export const rebalanceSelfQuizPoints = (quizData, source = '') => {
   if (!quizData?.questions?.length) return quizData;

@@ -1,11 +1,12 @@
-import { collection, query, where } from 'firebase/firestore';
+import { collection, query, where } from './coreFirestore';
 import { appId, db } from '../config/firebase';
 import { scopedCollection } from './scopedQueries';
+import {CLOUD_CORE_ENABLED,CLOUD_CORE_COLLECTIONS} from './cloudCore';
 
 export function collectionForView(name, { scoped, identity, role, isAdmin, student, grade, schoolYear, subject }) {
   const base = collection(db, 'artifacts', appId, 'public', 'data', name);
   if (name === 'news') return base;
-  if (scoped) return scopedCollection(name, identity, { grade, subject, schoolYear });
+  if (scoped && !(CLOUD_CORE_ENABLED && CLOUD_CORE_COLLECTIONS.has(name))) return scopedCollection(name, identity, { grade, subject, schoolYear });
   if (isAdmin || role === 'admin') {
     const filters = [];
     if (schoolYear && ['students', 'lesson_progress', 'class_attendance'].includes(name)) filters.push(where('schoolYear', '==', schoolYear));

@@ -139,12 +139,19 @@ test('App clears the quiz editor only after saving succeeds in the same view', a
   assert.ok(start > 0 && end > start);
   const section = source.slice(start, end), updates = [];
   const editor = { innerHTML: 'Bản đang soạn', setAttribute: () => {} }, answer = { innerHTML: 'Đáp án đang soạn' };
-  const values = { window: { confirm: () => true }, quizId: 'quiz-one', user: { uid: 'teacher' },
+  const confirmations = [];
+  const values = { window: { confirm: message => { confirmations.push(message); return true; } }, quizId: 'quiz-one', user: { uid: 'teacher' },
+    isLoadingQuiz: false, isSavingQuiz: false, selectedSubject: 'Toán', selectedGrade: '9', selectedLesson: '5', activeSchoolYear: '2026-2027',
+    teacherProfile: {}, teacherClassLabel: () => 'Lớp 9A', getWeekDisplayName: lesson => `Tuần ${lesson}`,
     quizContextRef: { current: 'same-view' }, quizEditorRef: { current: editor }, quizAnswerEditorRef: { current: answer },
     getDefaultSelfQuizDraft: () => ({ questions: [] }), persistQuiz: async () => ({ ok: false }) };
   for (const [, setter] of section.matchAll(/\b(set\w+)\(/g)) values[setter] = value => updates.push([setter, value]);
   const make = () => new Function(...Object.keys(values), `${section};return handleClearQuiz;`)(...Object.values(values));
   await make()(); assert.deepEqual(updates, []); assert.equal(editor.innerHTML, 'Bản đang soạn'); assert.equal(answer.innerHTML, 'Đáp án đang soạn');
+  assert.match(confirmations[0], /Toán · Khối 9 \(Lớp 9A\) · Tuần 5 · 2026-2027/);
+  values.isSavingQuiz = true;
+  await make()(); assert.equal(confirmations.length, 1, 'busy saves block clearing before a confirmation or mutation');
+  values.isSavingQuiz = false;
   values.persistQuiz = async () => { values.quizContextRef.current = 'another-view'; return { ok: true }; };
   await make()(); assert.deepEqual(updates, []); assert.equal(editor.innerHTML, 'Bản đang soạn');
   values.persistQuiz = async () => ({ ok: true });

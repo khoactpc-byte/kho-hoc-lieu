@@ -1,4 +1,4 @@
-import { collection, doc, getDocsFromServer, query, runTransaction, where } from 'firebase/firestore';
+import { collection, doc, getDocsFromServer, query, runTransaction, where } from './coreFirestore';
 import { appId, db } from '../config/firebase';
 import { buildHistoricalStudentPlan, historicalStudentRecord } from '../utils/historicalStudents';
 import { sameData } from '../utils/dataEquality';

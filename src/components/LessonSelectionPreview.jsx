@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import useLessonRenderedPreview from '../hooks/useLessonRenderedPreview';
 
 export default function LessonSelectionPreview({assistant,rootRef,onRenderError,disabled=false}) {
@@ -12,11 +12,24 @@ export default function LessonSelectionPreview({assistant,rootRef,onRenderError,
       if(node.getAttribute('role')==='button')node.setAttribute('aria-pressed',String(active));
     }
   },[plan,selection,tools,root]);
-  const capture = () => {
+  const capture = useCallback(() => {
     if(disabled)return;
     const selected=tools.capture(root.current,plan,window.getSelection());
     if(selected)assistant.select(selected);
-  };
+  },[disabled,tools,root,plan,assistant]);
+  useEffect(()=>{
+    if(disabled||typeof document==='undefined')return undefined;
+    let timer=null;
+    const onSelectionChange=()=>{
+      const sel=window.getSelection?.();
+      if(!sel||sel.isCollapsed||!root.current)return;
+      if(!root.current.contains(sel.anchorNode)&&!root.current.contains(sel.focusNode))return;
+      clearTimeout(timer);
+      timer=setTimeout(capture,120);
+    };
+    document.addEventListener('selectionchange',onSelectionChange);
+    return ()=>{clearTimeout(timer);document.removeEventListener('selectionchange',onSelectionChange);};
+  },[disabled,root,capture]);
   const click = event => {
     if(disabled||!window.getSelection()?.isCollapsed)return;
     const unit=event.target.closest('[data-lai-unit]');

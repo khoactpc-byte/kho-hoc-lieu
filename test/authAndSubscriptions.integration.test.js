@@ -47,7 +47,7 @@ test('logout cancels a pending identity response and serializes auth mutations a
       plugins: [{ name: 'fake-auth', setup(builder) {
         builder.onResolve({ filter: /^firebase\/auth$|config\/firebase$/ }, args => ({ path: args.path, namespace: 'fake' }));
         builder.onLoad({ filter: /.*/, namespace: 'fake' }, args => ({ contents: args.path === 'firebase/auth'
-          ? 'const b=globalThis.__authBackend; export const browserSessionPersistence={}; export const setPersistence=b.setPersistence,signInWithCustomToken=b.signInWithCustomToken,signOut=b.signOut,signInAnonymously=b.signInAnonymously;'
+          ? 'const b=globalThis.__authBackend; export const browserSessionPersistence={},browserLocalPersistence={}; export const setPersistence=b.setPersistence,signInWithCustomToken=b.signInWithCustomToken,signOut=b.signOut,signInAnonymously=b.signInAnonymously;'
           : 'export const auth={};', loader: 'js' }));
       } }] });
     const service = await import(pathToFileURL(outfile));
@@ -58,7 +58,11 @@ test('logout cancels a pending identity response and serializes auth mutations a
     pendingFetch({ ok: true, json: async () => ({ firebaseToken: 'late-admin' }) });
     await rejected;
     assert.equal(token, 'anonymous'); assert.equal(calls.includes('sign-in'), false);
-    globalThis.fetch = async () => ({ ok: true, json: async () => ({ firebaseToken: 'student', studentSessionToken: 'secret' }) });
+    globalThis.fetch = async () => ({ ok: true, json: async () => ({ firebaseToken: 'old-student', studentSessionToken: 'secret' }) });
+    const beforeLegacy = calls.length;
+    await assert.rejects(service.exchangeScopedIdentity({ kind: 'student', password: 'fixture-only' }), /chưa bật mật khẩu/);
+    assert.equal(calls.length, beforeLegacy, 'an outdated backend cannot start a passwordless token sign-in');
+    globalThis.fetch = async () => ({ ok: true, json: async () => ({ firebaseToken: 'student', studentSessionToken: 'secret', studentPasswordVerified: true }) });
     const second = service.exchangeScopedIdentity({ kind: 'student' });
     const secondRejected = assert.rejects(second, { name: 'AbortError' });
     while (!pendingSignIn) await new Promise(resolve => setImmediate(resolve));
@@ -96,6 +100,12 @@ test('subscription policy closes anonymous/private queries and limits student re
           : 'export const db={};export const appId="test";', loader: 'js' }));
       } }] });
     const { collectionForView } = await import(pathToFileURL(outfile));
+    for (const scope of [{ role: 'admin' }, { scoped: true, identity: { role: 'admin' } }]) {
+      assert.deepEqual(collectionForView('students', { ...scope, schoolYear: '2024-2025' }).filters, [['schoolYear', '==', '2024-2025']]);
+      assert.equal(collectionForView('students', { ...scope, schoolYear: '' }).filters, undefined, 'historical recovery can request all years');
+      assert.deepEqual(collectionForView('materials', { ...scope, grade: '7' }).filters, [['grade', '==', '7']]);
+      assert.equal(collectionForView('admission_applications', { ...scope, schoolYear: '2024-2025' }).filters, undefined, 'legacy admissions without a year stay visible');
+    }
     assert.equal(collectionForView('students', {}), null);
     assert.equal(collectionForView('lesson_quizzes', { scoped: true }), null);
     assert.equal(collectionForView('news', {}).collection, 'news');

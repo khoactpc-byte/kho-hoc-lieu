@@ -7,7 +7,7 @@ import { build } from 'esbuild';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 
-test('approve-all UI saves each student once, keeps failures visible and unlocks before Sheet finishes', async () => {
+test('approve-all UI saves each student once, keeps failures visible and defers Sheet and Drive until explicit actions', async () => {
   const directory = await mkdtemp(resolve('node_modules/.profile-batch-ui-'));
   const windowObject = new JSDOM('<div id="root"></div>', { url: 'http://localhost' }).window;
   const previous = Object.fromEntries(['window', 'document', 'localStorage', 'IS_REACT_ACT_ENVIRONMENT'].map(key => [key, globalThis[key]]));
@@ -61,14 +61,14 @@ test('approve-all UI saves each student once, keeps failures visible and unlocks
     assert.equal(approved.student.portraitUrl, newPhoto);
     assert.equal(approved.student.phone, '123');
     assert.equal(approved.options.profileDecisions.length, 2);
-    assert.deepEqual(syncs, ['an']);
+    assert.deepEqual(syncs, [], 'approvals never call Sheet');
     assert.equal(body.querySelectorAll('table').length, 2, 'failed requests remain available');
     assert.equal(button('Đồng ý yêu cầu này').disabled, false, 'screen unlocked while Sheet is pending');
-    assert.equal(button('Đồng ý tất cả yêu cầu').disabled, true, 'cannot start another overlapping bulk run');
-    assert.match(body.querySelector('[role="status"]').textContent, /Đã duyệt 2\/4 yêu cầu.*Đang đồng bộ Sheet 0\/1/);
+    assert.equal(button('Đồng ý tất cả yêu cầu').disabled, false, 'approval is already complete');
+    assert.match(body.querySelector('[role="status"]').textContent, /Đã duyệt 2\/4 yêu cầu.*1 hồ sơ chờ đồng bộ sang Sheet/);
     await act(async () => finishSync());
     assert.equal(button('Đồng ý tất cả yêu cầu').disabled, false);
-    assert.match(body.querySelector('[role="status"]').textContent, /1 hồ sơ chờ đồng bộ lại Sheet/);
+    assert.match(body.querySelector('[role="status"]').textContent, /1 hồ sơ chờ đồng bộ sang Sheet/);
     assert.match(notices.at(-1)[0], /Đã duyệt 2\/4 yêu cầu/);
     assert.deepEqual(cleanups, [], 'Sheet failure prevents any automatic cleanup');
 
@@ -95,28 +95,20 @@ test('approve-all UI saves each student once, keeps failures visible and unlocks
     assert.doesNotMatch(notices.at(-1)[0], /PDF/);
     assert.equal(saves.length, 2, 'retry does not approve or rewrite student profiles');
 
-    // All three approval actions synchronize first, then start automatic cleanup.
+    // All three approval actions leave Sheet and old Drive files queued.
     windowObject.batchFixture.sync = async id => { sequence.push('sync:' + id); };
     windowObject.batchFixture.cleanup = async id => { sequence.push('cleanup:' + id); return { results: [{ fileId: 'old-photo-id', status: 'trashed' }] }; };
     for (const mode of ['Đồng ý tất cả yêu cầu', 'Đồng ý yêu cầu này', 'Duyệt Link ảnh thẻ']) {
       sequence.length = 0;
       windowObject.batchFixture.requests = [{ id: mode, studentId: 'an', studentName: 'An', changes: { portraitUrl: newPhoto } }];
       await act(async () => root.render(React.createElement(Manager, { key: mode, students, currentSchoolYear: '2026-2027', initialTab: 'profileRequests', user: { uid: 'fixture' }, showNotification: (...args) => notices.push(args) })));
-      assert.match(body.body.textContent, /Duyệt ảnh\/giấy tờ mới sẽ tự dọn file cũ/);
+      assert.match(body.body.textContent, /Ảnh\/giấy tờ cũ được giữ lại đến khi đồng bộ Sheet thành công/);
       await act(async () => button(mode).click());
-      assert.deepEqual(sequence, ['sync:an', 'cleanup:job-an'], mode);
+      assert.deepEqual(sequence, [], mode);
       assert.equal(body.querySelectorAll('table').length, 0, 'approved request disappears');
-      assert.match(notices.at(-1)[0], /Đã dọn 1 file cũ vào thùng rác/);
+      assert.match(notices.at(-1)[0], /[Cc]hờ đồng bộ sang Sheet/);
     }
 
-    windowObject.batchFixture.requests = [{ id: 'cleanup-failure', studentId: 'an', studentName: 'An', changes: { portraitUrl: newPhoto } }];
-    windowObject.batchFixture.cleanup = async () => { throw new Error('Drive tạm mất kết nối'); };
-    await act(async () => root.render(React.createElement(Manager, { key: 'cleanup-failure', students, currentSchoolYear: '2026-2027', initialTab: 'profileRequests', user: { uid: 'fixture' }, showNotification: (...args) => notices.push(args) })));
-    await act(async () => button('Đồng ý tất cả yêu cầu').click());
-    assert.match(body.querySelector('[role="status"]').textContent, /Đã đồng bộ Sheet.*1 hồ sơ chờ dọn file cũ/);
-    assert.doesNotMatch(body.querySelector('[role="status"]').textContent, /chờ đồng bộ lại Sheet/);
-    assert.equal(body.querySelectorAll('table').length, 0, 'Drive failure does not undo a successful approval');
-    assert.match(notices.at(-1)[0], /Thử dọn lại/);
   } finally {
     finishSync();
     if (root) await act(async () => root.unmount());

@@ -19,6 +19,9 @@ function mainContext() {
     PropertiesService: { getScriptProperties: () => ({ getProperty: () => '' }) }
   });
   vm.runInContext(mainSource, context);
+  // These tests isolate mailbox/upload authority. Password-version persistence
+  // and revocation use the real worksheet implementation in unifiedLoginServer.
+  context.readStudentAccount_ = () => null;
   return { context, cache };
 }
 
@@ -341,6 +344,8 @@ test('registration rejection deletes the matching Sheet row under lock after ind
     deleteRow: position => { assert.equal(locked, true); deleted.push(rows.splice(position - 2, 1)[0][4]); }
   };
   context.SpreadsheetApp = { openById: () => ({ getSheetByName: () => sheet }), flush: () => {} };
+  // This test isolates rejection/identity locking. The named-column adapter has its own physical-Sheet tests.
+  context.registrationDataSheet_ = () => sheet;
   context.LockService = { getScriptLock: () => ({ waitLock: () => { locked = true; }, releaseLock: () => { locked = false; } }) };
   context.requireRegistrationAdmin_ = () => {};
   context.ensureExtraHeaders_ = () => {};
@@ -407,6 +412,8 @@ test('public registration locks append and metadata together and rechecks identi
   vm.runInContext(registrationSource, context);
   context.ensureExtraHeaders_ = () => {};
   context.hasExistingIdentity_ = () => locked && duplicateInsideLock;
+  context.registrationDataSheet_ = () => sheet;
+  context.registrationDetailColumnMap_ = () => ({});
   context.saveFiles_ = context.saveHocBaFiles_ = () => '';
   context.getBirthPlaceProvince = province => ({ success: true, province, districts: ['Huyện 1'], communesByDistrict: { [province + '|||Huyện 1']: ['Xã 1'] } });
   context.writeRegistrationSchoolMeta_ = context.writeSchoolYearClass_ = (_sheet, rowNumber) => { assert.equal(locked, true); assert.equal(rowNumber, rows); };
@@ -436,6 +443,7 @@ test('student sync rejects older revisions/years and renaming updates the origin
     SpreadsheetApp: { openById: () => ({ getSheetByName: () => sheet }) } });
   vm.runInContext(registrationSource, context);
   const params = { studentRecordId: 'old', studentKey: 'stable', syncRevision: 3, syncJobId: 'job-3', schoolYear: '2026-2027', accessCode: 'HS999' };
+  context.registrationDataSheet_ = () => sheet;
   assert.throws(() => context.studentSyncGuard_({ ...params, syncRevision: 1 }, sheet), /đã cũ/);
   assert.throws(() => context.studentSyncGuard_({ ...params, schoolYear: '2025-2026' }, sheet), /năm cũ/);
   context.ensureExtraHeaders_ = context.writeRegistrationSchoolMeta_ = context.writeSchoolYearHistory_ = context.writeSchoolYearClass_ = () => {};

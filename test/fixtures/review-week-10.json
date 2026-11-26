@@ -1,0 +1,62 @@
+{
+  "complete": true,
+  "warnings": [],
+  "questions": [
+    {
+      "text": "Giá trị của biểu thức [BS](A = [BS]sqrt{49} - [BS]sqrt{16} + [BS]sqrt{(-5)^2}[BS]) là:",
+      "options": {
+        "a": "8",
+        "b": "-2",
+        "c": "6",
+        "d": "16"
+      },
+      "answer": "a",
+      "explanation": "Ta có [BS](A = 7 - 4 + 5 = 8[BS])."
+    },
+    {
+      "text": "Giá trị của biểu thức [BS](B = [BS]sqrt{3} [BS]cdot [BS]sqrt{12} - [BS]frac{[BS]sqrt{50}}{[BS]sqrt{2}}[BS]) là:",
+      "options": {
+        "a": "11",
+        "b": "1",
+        "c": "5",
+        "d": "-1"
+      },
+      "answer": "b",
+      "explanation": "Ta có [BS](B = [BS]sqrt{36} - [BS]sqrt{25} = 6 - 5 = 1[BS])."
+    },
+    {
+      "text": "Nghiệm [BS]((x; y)[BS]) của hệ phương trình [BS]([BS]begin{cases}3x + y = 7 [BS][BS] 2x - y = 3[BS]end{cases}[BS]) là:",
+      "options": {
+        "a": "[BS]((1; 2)[BS])",
+        "b": "[BS]((2; -1)[BS])",
+        "c": "[BS]((2; 1)[BS])",
+        "d": "[BS]((3; -2)[BS])"
+      },
+      "answer": "c",
+      "explanation": "Cộng hai phương trình ta được [BS](5x = 10 [BS]Rightarrow x = 2[BS]), thay vào ta tính được [BS](y = 1[BS])."
+    },
+    {
+      "text": "Cho tam giác ABC vuông tại A có AB = 6 cm, AC = 8 cm. Độ dài đường cao AH của tam giác ABC là:",
+      "options": {
+        "a": "4,8 cm",
+        "b": "10 cm",
+        "c": "2,4 cm",
+        "d": "5 cm"
+      },
+      "answer": "a",
+      "explanation": "Cạnh huyền [BS](BC = 10[BS] cm, suy ra đường cao [BS](AH = [BS]frac{6 [BS]cdot 8}{10} = 4{,}8[BS] cm."
+    },
+    {
+      "text": "Cho biểu thức [BS](P = [BS]sqrt{x + 2[BS]sqrt{x} + 1}[BS]) với [BS](x [BS]ge 0[BS]). Giá trị của P khi [BS](x = 4[BS]) là:",
+      "options": {
+        "a": "5",
+        "b": "7",
+        "c": "9",
+        "d": "3"
+      },
+      "answer": "d",
+      "explanation": "Ta có [BS](P = [BS]sqrt{([BS]sqrt{x} + 1)^2} = [BS]sqrt{x} + 1[BS]), khi [BS](x = 4[BS]) thì [BS](P = [BS]sqrt{4} + 1 = 3[BS])."
+    }
+  ],
+  "essays": []
+}

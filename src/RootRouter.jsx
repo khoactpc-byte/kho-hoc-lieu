@@ -1,3 +1,4 @@
+import PageLoadBoundary from './components/PageLoadBoundary.jsx';
 import { lazy, Suspense, useEffect, useState } from 'react';
 
 const App = lazy(() => import('./App.jsx'));
@@ -12,5 +13,5 @@ export default function RootRouter() {
     window.addEventListener('hashchange', syncRoute);
     return () => window.removeEventListener('hashchange', syncRoute);
   }, []);
-  return <Suspense fallback={<div className="app-route-loading" role="status">Đang mở trang…</div>}>{registration ? <RegistrationPage /> : <App />}</Suspense>;
+  return <PageLoadBoundary key={registration ? "registration" : "app"}><Suspense fallback={<div className="app-route-loading" role="status">Đang mở trang…</div>}>{registration ? <RegistrationPage /> : <App />}</Suspense></PageLoadBoundary>;
 }

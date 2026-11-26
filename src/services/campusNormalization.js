@@ -1,4 +1,4 @@
-import { collection, doc, runTransaction } from 'firebase/firestore';
+import { collection, doc, runTransaction } from './coreFirestore';
 import { db, appId } from '../config/firebase';
 import { sameData } from '../utils/dataEquality';
 import { SCOPED_AUTH_ENABLED } from './scopedIdentity';

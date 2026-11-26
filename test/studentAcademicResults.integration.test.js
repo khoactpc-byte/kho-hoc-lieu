@@ -9,7 +9,7 @@ import { JSDOM } from 'jsdom';
 import { QUICK_SCORE_SUBJECTS, SCOREBOOK_SOURCE_FILE } from '../src/config/scorebookDomain.js';
 import { studentEditKey } from '../src/utils/studentScoreKeys.js';
 
-test('annual centre results update the table and profile, preserve declarations and join the normal save and Sheet sync', async () => {
+test('annual centre results update the table and profile, preserve declarations and reach Sheet only after manual synchronization', async () => {
   const directory = await mkdtemp(resolve('node_modules/.student-academic-results-'));
   const windowObject = new JSDOM('<div id="root"></div>', { url: 'http://localhost' }).window;
   const previous = Object.fromEntries(['window', 'document', 'localStorage', 'IS_REACT_ACT_ENVIRONMENT'].map(key => [key, globalThis[key]]));
@@ -35,6 +35,7 @@ test('annual centre results update the table and profile, preserve declarations 
     },
     save: async (input, options) => { saves.push({ input, options }); saved = { ...input, sheetSync: { jobId: 'job', status: 'pending' } }; return saved; },
     sync: async (_id, send) => send(saved),
+    saved: () => saved,
     post: async request => { requests.push(request); return { status: 'success', result: { success: true } }; }
   };
   let root;
@@ -49,7 +50,7 @@ test('annual centre results update the table and profile, preserve declarations 
           else if (args.path.endsWith('config/firebase')) contents = 'export const db={}; export const appId="fixture";';
           else if (args.path.endsWith('utils/helpers')) contents = 'export const postAppsScript=globalThis.__academicResultsFixture.post; export const IMAGE_DRIVE_FOLDER_ID="fixture";';
           else if (args.path.endsWith('services/jsonpClient')) contents = 'export const requestJsonp=async()=>({success:true,provinces:[],communes:{}});';
-          else contents = 'export const saveStudentRecord=globalThis.__academicResultsFixture.save; export const retryStudentSync=globalThis.__academicResultsFixture.sync; export const retryPendingStudentSync=async()=>({succeeded:[],failed:[]}); export const deleteStudentRecord=async()=>{throw new Error("Unexpected deletion");};';
+          else contents = 'export const saveStudentRecord=globalThis.__academicResultsFixture.save; export const retryStudentSync=globalThis.__academicResultsFixture.sync; export const retryPendingStudentSync=async(_rows,send)=>{await send(globalThis.__academicResultsFixture.saved());return {succeeded:[{}],failed:[]};}; export const deleteStudentRecord=async()=>{throw new Error("Unexpected deletion");};';
           if (args.path === 'firebase/firestore') contents += 'export const getDocFromServer=async()=>{throw new Error("Unexpected cleanup read");}; export const runTransaction=async()=>{throw new Error("Unexpected cleanup transaction");};';
           return { contents, loader: 'js' };
         });
@@ -123,6 +124,9 @@ test('annual centre results update the table and profile, preserve declarations 
     assert.equal(saves[0].input.hocLucLop7, 'Tốt');
     assert.equal(saves[0].input.hanhKiemLop7, 'Khá');
     assert.equal(saves[0].input.hocLucLop8, 'Khá');
+    assert.equal(requests.some(request => request.registrationAction === 'syncStudent'), false, 'ordinary save only queues Sheet');
+    await act(async () => root.render(React.createElement(Manager, { students: [old, saved], currentSchoolYear: '2026-2027', user: { uid: 'fixture' } })));
+    await click(button('Đồng bộ sang Sheet (1)'));
     const sync = requests.find(request => request.registrationAction === 'syncStudent');
     assert.equal(sync.params.hocLucLop7, 'Tốt');
     assert.equal(sync.params.hanhKiemLop7, 'Khá');

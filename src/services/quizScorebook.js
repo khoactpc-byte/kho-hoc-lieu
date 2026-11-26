@@ -11,7 +11,7 @@ import {studentEssayComment} from '../utils/essayFeedback';
 
 export async function syncQuizScore({ documentId, metadata, key, score, attempt, overwriteExisting = false }) {
   if (!key || /:r\d+(?::|$)/.test(key) || !attempt?.id || !attempt.quizId
-    || !['quiz_results', 'handwritten_submissions'].includes(attempt.kind)) throw new Error('Chưa xác định được học sinh hoặc lượt làm bài.');
+    || !['quiz_results', 'quick_quiz_results', 'handwritten_submissions'].includes(attempt.kind)) throw new Error('Chưa xác định được học sinh hoặc lượt làm bài.');
   const value = normalizeNumericScore(score);
   if (value === null || value === '') throw new Error('Điểm không hợp lệ.');
   if (SCOPED_AUTH_ENABLED) return (await requestPrivateApi('data', 'syncScore', { documentId, metadata, key, score: value, attempt, overwriteExisting })).written;
@@ -25,9 +25,10 @@ export async function syncQuizScore({ documentId, metadata, key, score, attempt,
     for (const field of ['schoolYear', 'schoolCode', 'grade']) {
       if (submitted[field] && String(submitted[field]) !== String(metadata[field])) throw new Error('Lượt nộp thuộc phạm vi khác.');
     }
-    const rawScore = attempt.kind === 'quiz_results' ? submitted.score : (submitted.teacherScore ?? submitted.aiScore);
+    const isMcq = ['quiz_results', 'quick_quiz_results'].includes(attempt.kind);
+    const rawScore = isMcq ? submitted.score : (submitted.teacherScore ?? submitted.aiScore);
     if (attempt.kind === 'handwritten_submissions' && submitted.teacherAssessment) throw new Error('Bài nhận xét bằng mức chữ không quy đổi sang điểm sổ.');
-    const maxScore = attempt.kind === 'quiz_results' ? submitted.total : (submitted.teacherMaxScore ?? submitted.aiMaxScore ?? 10);
+    const maxScore = isMcq ? submitted.total : (submitted.teacherMaxScore ?? submitted.aiMaxScore ?? 10);
     const denominator = Number(String(maxScore ?? 10).replace(',', '.'));
     const confirmedScore = denominator > 0 ? normalizeNumericScore(Number(String(rawScore ?? '').replace(',', '.')) / denominator * 10) : null;
     if (!hasScoreValue(rawScore) || confirmedScore !== value) throw new Error('Bài vừa được chấm lại. Tải lại điểm trước khi đồng bộ.');
@@ -91,10 +92,11 @@ export async function reviewHandwrittenSubmission({ id, expected, context, revie
         status = 'written';
       }
     }
-    const payload = { ...normalized, teacherComment: studentEssayComment(review.teacherComment), ...marks, status: 'teacher_reviewed', reviewedAt: Date.now(), reviewedBy: context.authorId,
+    const reviewedAt = Date.now();
+    const payload = { ...normalized, teacherComment: studentEssayComment(review.teacherComment), ...marks, status: 'teacher_reviewed', reviewedAt, reviewedBy: context.authorId,
       scoreSync: { status } };
     transaction.set(essayRef(id), payload, { mergeFields: Object.keys(payload) });
-    return { status };
+    return { status, reviewedAt };
   });
 }
 

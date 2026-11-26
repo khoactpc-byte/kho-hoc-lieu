@@ -65,3 +65,15 @@ test('a login reaching the registration endpoint reports deployment mismatch whi
     assert.equal(calls, 4, 'the client must not forward or retry a password to a different endpoint');
   } finally { globalThis.fetch = originalFetch; }
 });
+
+test('Gemini gets a longer response window and reports AI timeouts without implying an uncertain data write',async()=>{
+  const originalFetch=globalThis.fetch,originalTimer=globalThis.setTimeout,delays=[];
+  try {
+    globalThis.setTimeout=(callback,delay,...args)=>{delays.push(delay);return originalTimer(callback,delay,...args);};
+    globalThis.fetch=async()=>({ok:true,text:async()=>'{"status":"success"}'});
+    await postAppsScript({action:'gemini'});await postAppsScript({action:'read'});
+    assert.deepEqual(delays,[240000,120000]);
+    globalThis.fetch=async(_url,options)=>({ok:true,text:()=>new Promise((_resolve,reject)=>options.signal.addEventListener('abort',()=>reject(new DOMException('aborted','AbortError')),{once:true}))});
+    await assert.rejects(postAppsScript({action:'gemini'},{timeoutMs:5}),error=>/AI phản hồi quá lâu/.test(error.message)&&!error.message.includes('Yêu cầu ghi'));
+  } finally {globalThis.fetch=originalFetch;globalThis.setTimeout=originalTimer;}
+});

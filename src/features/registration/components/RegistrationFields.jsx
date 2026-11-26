@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { ChevronDown, FileText, Loader2, Search, UploadCloud, X } from 'lucide-react';
-import { formatFileSize, normalizeSearch } from '../registrationModel';
+import { formatFileSize, isCommunelessDistrict, normalizeSearch } from '../registrationModel';
 import { provinceOptionLabel } from '../../../utils/provinceLabels';
 
 export function Field({ name, label, values, onChange, errors = {}, required, hint, ...props }) {
@@ -71,13 +71,16 @@ export function LocationFields({ prefix, label, values, onChange, errors, direct
   }, [province, lookup, retry, directories.bootstrap?.revision]);
   const data = state.province === province ? state.data : null;
   const loading = Boolean(province && (!data && !state.error || state.loading));
+  const district = values[`${prefix}District`];
+  const wardOptions = data?.communesByDistrict?.[`${province}|||${district}`] || [];
+  const communeless = Boolean(district && (isCommunelessDistrict(province, district) || (data?.districts?.includes(district) && wardOptions.length === 0)));
   return <div className="reg-location-block">{label && <h4>{label}</h4>}<div className="reg-grid reg-grid-three">
     <ProvinceField name={`${prefix}Province`} label="Tỉnh / Thành phố" options={directories.bootstrap?.birthProvinces || []} values={values} errors={errors}
       onChange={patch => onChange({ ...patch, [`${prefix}District`]: '', [`${prefix}Ward`]: '' })} />
     <SelectField name={`${prefix}District`} label="Quận / Huyện" required values={values} errors={errors} disabled={!data || loading}
       onChange={patch => onChange({ ...patch, [`${prefix}Ward`]: '' })} options={data?.districts || []} placeholder={loading ? 'Đang tải…' : 'Chọn huyện'} />
-    <SelectField name={`${prefix}Ward`} label="Phường / Xã" required values={values} errors={errors} onChange={onChange} disabled={!data || !values[`${prefix}District`]}
-      options={data?.communesByDistrict?.[`${province}|||${values[`${prefix}District`]}`] || []} placeholder="Chọn xã" />
+    <SelectField name={`${prefix}Ward`} label="Phường / Xã" required={!communeless} values={values} errors={errors} onChange={onChange} disabled={!data || !district || communeless}
+      options={wardOptions} placeholder={communeless ? 'Huyện đảo không có xã' : 'Chọn xã'} />
   </div>{province && state.province === province && state.error && <p className="reg-inline-error" role="alert">Chưa tải được danh mục. <button type="button" onClick={() => setRetry(value => value + 1)}>Thử lại</button></p>}</div>;
 }
 
@@ -118,9 +121,9 @@ function FilePreview({ file }) {
 
 export function FileUpload({ spec, files, onChange, errors, disabled }) {
   const list = files[spec.key] || [];
-  return <div className={`reg-upload${errors[spec.key] ? ' reg-upload-error' : ''}`} data-field={spec.key}><div className="reg-upload-heading"><div className="reg-upload-description"><h3>{spec.label}<span className="reg-required"> *</span>{!!list.length && <small> · {list.length} tệp</small>}</h3><p id={`reg-upload-help-${spec.key}`} className="reg-hint">{spec.hint}</p></div>
+  return <div className={`reg-upload${errors[spec.key] ? ' reg-upload-error' : ''}`} data-field={spec.key}><div className="reg-upload-heading"><div className="reg-upload-description"><h3>{spec.label}{!spec.optional && <span className="reg-required"> *</span>}{!!list.length && <small> · {list.length} tệp</small>}</h3><p id={`reg-upload-help-${spec.key}`} className="reg-hint">{spec.hint}</p></div>
     <label className="reg-file-picker"><UploadCloud size={17} aria-hidden="true" /><span>{list.length ? spec.limit === 1 ? 'Thay ảnh' : 'Thêm tệp' : 'Chọn tệp'}</span>
-      <input type="file" aria-label={spec.label} aria-required="true" aria-invalid={Boolean(errors[spec.key])} aria-describedby={`reg-upload-help-${spec.key}`} accept={spec.pdf ? 'image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf' : 'image/jpeg,image/png,image/webp,image/heic,image/heif'} multiple={spec.limit > 1} disabled={disabled}
+      <input type="file" aria-label={spec.label} aria-required={!spec.optional} aria-invalid={Boolean(errors[spec.key])} aria-describedby={`reg-upload-help-${spec.key}`} accept={spec.pdf ? 'image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf' : 'image/jpeg,image/png,image/webp,image/heic,image/heif'} multiple={spec.limit > 1} disabled={disabled}
         onChange={event => {
           const incoming = Array.from(event.target.files || []);
           if (incoming.length) onChange(spec.key, spec.limit === 1 ? incoming : [...list, ...incoming.filter(file => !list.some(saved => saved.name === file.name && saved.size === file.size && saved.lastModified === file.lastModified))]);

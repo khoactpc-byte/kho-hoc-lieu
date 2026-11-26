@@ -209,5 +209,145 @@
   .teacher-missing-mobile-list span { font-size:12px; color:#64748b; }
   .teacher-missing-mobile-list b { font-size:12px; color:#be123c; }
   .teacher-missing-mobile-list p { font-size:12px; line-height:1.6; }
+
+  /* Student mobile ergonomics (320px - 767px) */
+  .student-portal .student-portal-header > .learning-header-row {
+    display:flex;
+    flex-wrap:nowrap;
+    align-items:center;
+    justify-content:space-between;
+    height:auto;
+    min-height:52px;
+    padding:6px 8px;
+    gap:6px;
+  }
+  .student-portal .student-portal-header .teacher-responsive-actions {
+    min-width:0;
+    flex:1 1 auto;
+    justify-content:flex-end;
+  }
+  .student-portal .student-portal-header .teacher-header-action-items {
+    display:flex;
+    flex-wrap:nowrap;
+    align-items:center;
+    justify-content:flex-end;
+    gap:5px;
+    min-width:0;
+  }
+  .student-portal .student-portal-header .student-news-trigger,
+  .student-portal .student-portal-header .student-leave-trigger,
+  .student-portal .student-portal-header .student-mailbox-trigger,
+  .student-portal .student-portal-header .student-logout-trigger {
+    min-width:40px;
+    min-height:40px;
+    height:40px;
+    padding-inline:8px;
+    flex-shrink:0;
+  }
+  .student-portal .student-portal-header .student-mailbox-trigger {
+    width:40px;
+    padding:0;
+  }
+  .student-portal .student-portal-header .student-profile-trigger {
+    min-width:0;
+    min-height:40px;
+    height:40px;
+    padding-inline:8px;
+    flex:0 1 auto;
+  }
+  .student-portal .student-portal-header .student-profile-trigger > span:first-of-type {
+    max-width:24vw;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+  }
+  .student-portal .student-learning-navigation {
+    gap:5px;
+    padding:6px;
+    border-radius:10px;
+  }
+  .student-portal .student-learning-navigation :is(button,select),
+  .student-portal .student-reading-options > summary {
+    min-height:42px;
+  }
+  .student-portal .student-subject-return {
+    font-weight:600;
+    min-width:0;
+  }
+  .student-portal .student-reading-actions {
+    display:flex;
+    flex-wrap:wrap;
+    gap:5px;
+    width:100%;
+    margin-left:0;
+    justify-content:space-between;
+  }
+  .student-portal .student-reading-actions > button {
+    flex:1 1 auto;
+    min-height:42px;
+    font-weight:600;
+  }
+  .student-portal .student-reading-options {
+    margin-left:auto;
+  }
+  .student-portal .lesson-readable-content {
+    padding:14px 12px;
+    font-size:16.5px;
+    line-height:1.72;
+  }
+  .student-portal .lesson-readable-content :is(ul,ol) {
+    padding-inline-start:1.25em;
+  }
+  .student-portal .student-quiz-viewport {
+    padding:10px;
+  }
+  .student-portal .student-quiz-question {
+    padding:12px 10px;
+    border-radius:12px;
+  }
+  .student-portal .student-quiz-option {
+    min-height:46px;
+    padding:10px;
+    border-radius:10px;
+    align-items:center;
+  }
+  .student-portal .student-submission-body {
+    padding:12px;
+  }
+  .essay-feedback-details {
+    padding-right:0;
+  }
+  .essay-feedback-card > .essay-grade-stamp {
+    font-size:40px;
+    margin:0 0 8px 8px;
+  }
+  .essay-viewer button,
+  .essay-viewer select {
+    min-height:38px;
+    padding-inline:10px;
+  }
+}
+@media(max-width:420px) {
+  .student-portal .student-portal-header .student-leave-label,
+  .student-portal .student-portal-header .student-news-label {
+    display:none;
+  }
+  .student-portal .student-portal-header .student-news-trigger,
+  .student-portal .student-portal-header .student-leave-trigger {
+    width:40px;
+    padding:0;
+    justify-content:center;
+  }
+  .student-portal .student-portal-header .student-logout-label {
+    display:none;
+  }
+  .student-portal .student-portal-header .student-logout-trigger {
+    width:40px;
+    padding:0;
+    justify-content:center;
+  }
+  .student-portal .student-portal-header .student-profile-trigger > span:first-of-type {
+    max-width:86px;
+  }
 }
 @media(min-width:360px) and (max-width:767px) { .teacher-mobile-menu-label { display:inline; font-size:11px; } }

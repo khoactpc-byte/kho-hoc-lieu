@@ -118,7 +118,7 @@ export default function StudentConversationsDialog({ role, student, students = [
   const retry = () => { inbox.retry(); setRevision(value => value + 1); };
   const content = (
     <div className="fixed inset-0 z-[230] flex items-center justify-center bg-slate-950/55 p-2 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="conversation-title">
-      <div className="flex h-[min(800px,100%)] min-h-0 w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+      <div className="flex h-[min(800px,96dvh)] min-h-0 w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
         <header className="flex shrink-0 items-center justify-between gap-2 border-b bg-blue-50 px-3 py-3 sm:px-5">
           <div className="min-w-0"><h2 id="conversation-title" className="flex items-center gap-2 font-semibold text-blue-950"><MessageCircle className="h-5 w-5 shrink-0" />{isAdmin ? 'Tin nhắn học sinh' : 'Nhắn admin'}</h2>
             <p className="mt-0.5 text-xs text-slate-500">{isAdmin ? `${inbox.unreadCount} cuộc trao đổi chưa đọc` : 'Em có thể hỏi hoặc trả lời thông báo tại đây.'}</p></div>
@@ -161,7 +161,7 @@ export default function StudentConversationsDialog({ role, student, students = [
                     {message.senderRole === role && <span> · {Number(thread?.[isAdmin ? 'studentReadSequence' : 'adminReadSequence'] || 0) >= message.sequence ? 'Đã đọc' : 'Đã gửi'}</span>}</div>
                 </article>)}<div ref={bottom} />
               </div>
-              <form onSubmit={send} className="max-h-[50%] shrink-0 space-y-2 overflow-y-auto border-t bg-white p-3">
+              <form onSubmit={send} className="max-h-[50%] shrink-0 space-y-2 overflow-y-auto border-t bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
                 {readError && <p role="alert" className="text-xs text-amber-700">{readError} <button type="button" onClick={retry} className="underline">Thử lại</button></p>}
                 {context && <div className="flex items-center justify-between gap-2 rounded-lg bg-blue-50 p-2 text-xs text-blue-700"><span className="min-w-0 break-words">Trả lời thư: {context.title}</span><button type="button" disabled={sending} onClick={() => setContext(null)} aria-label="Bỏ trích dẫn thư" className="shrink-0 p-1"><X className="h-4 w-4" /></button></div>}
                 {sendError && <p role="alert" className="text-xs text-rose-700">{sendError}</p>}

@@ -133,7 +133,7 @@ test('saving and copying primary class settings preserves secondary classes and 
   }
 });
 
-test('the full app renders both education modules without a runtime initialization error', async () => {
+test('the full app starts for either remembered module and waits for server validation before exposing administration', async () => {
   const directory = await mkdtemp(resolve('node_modules/.education-app-test-'));
   const dom = new JSDOM('<div></div>', { url: 'http://localhost' });
   const previous = Object.fromEntries(['window', 'document', 'localStorage', 'sessionStorage'].map(key => [key, globalThis[key]]));
@@ -147,8 +147,8 @@ test('the full app renders both education modules without a runtime initializati
       dom.window.localStorage.setItem('khl-admin-session-v1', JSON.stringify({ module, scope: 'full', expiresAt: Date.now() + 60000 }));
       dom.window.sessionStorage.setItem('khl-admin-server-session-v1', 'fixture');
       const html = renderToString(React.createElement(App));
-      assert.ok(html.includes('Quản lý giáo dục Tiểu học'));
-      assert.ok(html.includes(`value="${module}" selected=""`));
+      assert.ok(html.includes('Đang kiểm tra phiên đăng nhập'));
+      assert.equal(html.includes('Quản lý giáo dục Tiểu học'), false, 'local metadata alone cannot authorize an admin workspace');
     }
   } finally {
     dom.window.close(); Object.assign(globalThis, previous);

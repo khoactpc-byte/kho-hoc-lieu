@@ -1,4 +1,4 @@
-import { collection, doc, getDocs, limit, onSnapshot, query, runTransaction, where } from 'firebase/firestore';
+import { collection, doc, getDocs, limit, onSnapshot, query, runTransaction, where } from './coreFirestore';
 import { appId, auth, db } from '../config/firebase';
 import { createLeaveRequestService, LEAVE_REQUEST_COLLECTION } from '../utils/studentLeaveRequests';
 import { attendanceDocumentId } from '../utils/classNormalization';
@@ -7,6 +7,7 @@ import { processRecords } from '../utils/bulkOperations';
 import { SCOPED_AUTH_ENABLED } from './scopedIdentity';
 import { requestPrivateApi } from './serverQuizClient';
 import { isFirestoreQuotaError } from '../utils/firestoreErrors';
+import {CLOUD_CORE_ENABLED,requestCoreData} from './cloudCore';
 
 const root = `artifacts/${appId}/public/data`;
 const service = createLeaveRequestService({ root, store: { doc: path => doc(db, path), runTransaction: callback => runTransaction(db, callback) },
@@ -25,10 +26,12 @@ export function subscribeLeaveRequests({ role, studentId, schoolYear }, next, er
 const actor = ({ role, student }) => ({ role, uid: auth.currentUser?.uid, studentId: student?.id, accessCode: student?.accessCode,
   schoolCode: student ? getStudentSchoolCode(student) : '', schoolYear: student?.schoolYear });
 export function submitLeaveRequest(student, payload) {
+  if(CLOUD_CORE_ENABLED)return requestCoreData('submitLeaveRequest',payload);
   if (!auth.currentUser) throw new Error('Cần đăng nhập lại để gửi đơn.');
   return SCOPED_AUTH_ENABLED ? requestPrivateApi('data', 'submitLeaveRequest', payload) : service.submit(actor({ role: 'student', student }), payload);
 }
 export function reviewLeaveRequest(request, decision) {
+  if(CLOUD_CORE_ENABLED)return requestCoreData('reviewLeaveRequest',{requestId:request.id,expectedVersion:request.version,decision});
   if (!auth.currentUser) throw new Error('Cần đăng nhập admin để duyệt đơn.');
   const payload = { requestId: request.id, expectedVersion: request.version, decision };
   return SCOPED_AUTH_ENABLED ? requestPrivateApi('data', 'reviewLeaveRequest', payload) : service.review(actor({ role: 'admin' }), payload);

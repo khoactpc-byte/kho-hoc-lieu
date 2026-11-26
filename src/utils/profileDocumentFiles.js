@@ -1,4 +1,4 @@
-export const PROFILE_DOCUMENT_FIELDS = ['portraitUrl', 'birthCertificateUrl', 'identityCardUrl', 'transcriptUrl'];
+export const PROFILE_DOCUMENT_FIELDS = ['portraitUrl', 'birthCertificateUrl', 'identityCardUrl', 'transcriptUrl', 'residenceDocumentUrl'];
 
 export function profileDriveFileIds(value = '') {
   const ids = String(value || '').split(/\s*,\s*|\n+/).flatMap(item => {

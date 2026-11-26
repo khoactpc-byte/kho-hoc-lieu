@@ -17,7 +17,7 @@
 .reg-brand { display:flex; align-items:center; gap:9px; padding:0; background:none; border:0; color:var(--reg-ink); text-align:left; font-size:17px!important; font-weight:650!important; }
 .reg-brand-icon { display:grid; place-items:center; width:34px; height:34px; border-radius:9px; background:#e9f3ee; color:var(--reg-green); flex-shrink:0; }
 .reg-brand small { display:block; margin-top:1px; color:var(--reg-muted); font-size:9px; letter-spacing:.8px; font-weight:500; }
-.reg-back-link { display:flex; align-items:center; gap:6px; background:none; border:0; padding:7px 0; color:var(--reg-muted); font-size:13px!important; }
+.reg-back-link { flex-shrink:0; white-space:nowrap; display:flex; align-items:center; gap:6px; background:none; border:0; padding:7px 0; color:var(--reg-muted); font-size:13px!important; }
 .reg-back-link:hover { color:var(--reg-green); }
 .reg-main { max-width:1160px; padding:0 20px; margin:0 auto; }
 .reg-intro { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 16px; padding:16px 0 12px; }

@@ -2,8 +2,8 @@ import { readFile, writeFile, readdir, mkdir, stat } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { createHash } from 'node:crypto';
 import { zipSync } from 'fflate';
-import { build } from 'esbuild';
-await build({entryPoints:['cloudflare/gateway.mjs'],outfile:'dist/_worker.js',bundle:true,format:'esm',platform:'browser',target:'es2022',minify:true});
+import { buildCloudflareBackend } from './build-cloudflare-backend.mjs';
+await buildCloudflareBackend();
 await writeFile('dist/_routes.json', JSON.stringify({ version: 1, include: ['/.netlify/*', '/.site/*'], exclude: [] }, null, 2));
 const pwaHeaders = await readFile('public/_headers', 'utf8').catch(error => { if (error.code === 'ENOENT') return ''; throw error; });
 await writeFile('dist/_headers', '/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  X-Frame-Options: SAMEORIGIN\n/.netlify/*\n  Cache-Control: no-store\n' + pwaHeaders);
@@ -30,7 +30,8 @@ const archive = zipSync(entries, { level: 6 });
 await writeFile('.cloudflare-artifacts/htcdtrungmytay.zip', archive);
 const manifest = { site: 'https://tthtcdtrungmytay.pages.dev', files: count, bytes: archive.length,
   sha256: createHash('sha256').update(archive).digest('hex'), mode: 'live-existing-data',
-  backend: 'https://phocaptmt.netlify.app', serverSecretsCopied: false,
+  backend: 'cloudflare-workers', serverSecretsCopied: false,
+  cloudflareRuntimeSecretsRequired: true, cloudflareSchemaMigration: 'cloudflare/backend-schema.sql', backgroundWorkerDeploymentRequired: true,
   netlifyDeploymentRequired: process.argv.includes('--requires-backend-update'),
   appsScriptDeploymentRequired: process.argv.includes('--requires-apps-script-update') };
 await writeFile('.cloudflare-artifacts/manifest.json', JSON.stringify(manifest, null, 2));

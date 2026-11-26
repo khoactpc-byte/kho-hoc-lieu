@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { fileURLToPath } from 'node:url'
 import scorebookTemplatePlugin from './scripts/scorebook-template-plugin.mjs'
 import pwaPlugin from './scripts/pwa-plugin.mjs'
 
@@ -20,7 +21,8 @@ export default defineConfig({
         manualChunks: {
           react: ['react', 'react-dom'],
           firebase: ['firebase/app', 'firebase/auth', 'firebase/firestore'],
-          icons: ['lucide-react']
+          icons: ['lucide-react'],
+          scorebookTemplate: [fileURLToPath(new URL('./src/data/scorebookTemplate.json', import.meta.url))]
         }
       }
     }

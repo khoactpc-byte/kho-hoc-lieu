@@ -37,8 +37,19 @@ test('one username namespace preserves HS codes, numeric student input and staff
   s.createTeacherAccountSession_ = data => ({ teacher: data.username });
   assert.equal(s.handleAccountLogin_({ username: 'khoa', password: 'fixture-teacher', role: 'admin' }).teacher, 'khoa');
   assert.equal(JSON.parse(s.handleAccountLogin_({ username: 'addmin', password: 'fixture-admin' }).value).role, 'admin');
+  assert.equal(JSON.parse(s.handleAccountLogin_({ username: 'admin', password: 'fixture-admin' }).value).role, 'admin');
+  assert.equal(JSON.parse(s.handleAccountLogin_({ username: ' ADMIN ', password: 'fixture-admin' }).value).role, 'admin');
   assert.equal(JSON.parse(s.handleAccountLogin_({ username: 'THD', password: 'fixture-thd' }).value).role, 'thd');
   assert.throws(() => s.handleAccountLogin_({ username: 'addmin', password: 'wrong' }), /khong chinh xac/);
+  assert.throws(() => s.handleAccountLogin_({ username: 'admin', password: 'wrong' }), /khong chinh xac/);
+});
+
+test('both admin spellings are reserved and cannot become teacher accounts', () => {
+  const { s, admin } = server();
+  admin(true);
+  for (const username of ['admin', 'ADMIN', 'addmin']) {
+    assert.throws(() => s.saveTeacherAccount_({ username }), /dành cho quản trị/);
+  }
 });
 
 test('students require the default password at the server, with rate limiting and no worksheet writes', () => {
@@ -47,7 +58,7 @@ test('students require the default password at the server, with rate limiting an
   assert.throws(() => s.verifyStudentAccountPassword_('HS00123', 'wrong'), /không đúng/);
   assert.equal(s.verifyStudentAccountPassword_('HS00123', '111111'), 0);
   assert.equal(accounts.length, 0);
-  for (let index = 0; index < 7; index++) assert.throws(() => s.verifyStudentAccountPassword_('HS00123', 'wrong'), /không đúng/);
+  for (let index = 0; index < 8; index++) assert.throws(() => s.verifyStudentAccountPassword_('HS00123', 'wrong'), /không đúng/);
   assert.throws(() => s.verifyStudentAccountPassword_('HS00123', '111111'), /quá nhiều lần/);
 });
 
@@ -125,7 +136,7 @@ test('legacy-mode student login forwards the password and refuses an older passw
   for (const upgraded of [false, true]) {
     const state = {}, requests = [];
     const context = { normalizeLoginUsername, isStudentUsername, loginSequenceRef: { current: 0 }, activeLoginRequestRef: { current: null }, loginAbortRef: { current: null },
-      SCOPED_AUTH_ENABLED: false, STUDENT_SESSION_KEY: 'fixture-student', passwordInput: 'fixture-only', currentSchoolYear: '2026-2027',
+      SCOPED_AUTH_ENABLED: false, CLOUD_CORE_ENABLED: false, PROFILE_INTAKE_ENABLED: false, rememberLogin: false, rememberBrowserLogin: async () => {}, STUDENT_SESSION_KEY: 'fixture-student', passwordInput: 'fixture-only', currentSchoolYear: '2026-2027',
       window: { sessionStorage: { setItem: () => { state.stored = true; } } },
       postAppsScript: async payload => { requests.push(payload); return { studentSessionToken: 'fixture-session', studentProfile: { schoolYear: '2026-2027', ...(upgraded ? { accountVersion: 0 } : {}) } }; },
       getDocsFromServer: async () => { state.loaded = true; return { docs: [{ id: 'fixture', data: () => ({ accessCode: 'HS00123', schoolYear: '2026-2027' }) }] }; },

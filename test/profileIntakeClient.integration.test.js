@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { JSDOM } from 'jsdom';
 import { createAsyncScope } from '../src/utils/asyncScope.js';
-test('Cloudflare intake submits an existing pupil profile while every Firestore operation is unavailable',async()=>{
+for (const scopedAuth of [false, true]) test(`Cloudflare intake submits with scoped auth ${scopedAuth} while Firestore denies permission`,async()=>{
   const dir=await mkdtemp(resolve('node_modules/.intake-client-')),page=new JSDOM('',{url:'https://site.test/'}).window;
   const old=Object.fromEntries(['window','document','Event','fetch'].map(key=>[key,globalThis[key]]));
   const calls=[],notices=[];let closed=false;
@@ -20,9 +20,9 @@ test('Cloudflare intake submits an existing pupil profile while every Firestore 
     await build({stdin:{contents:"export * from './src/services/studentProfileRequests.js';",resolveDir:resolve('.')},outfile:out,bundle:true,platform:'node',format:'esm',packages:'external',
       define:{'import.meta.env.VITE_PROFILE_INTAKE_ENABLED':'"true"'},plugins:[{name:'no-firestore',setup(b){
         b.onResolve({filter:/^firebase\/firestore$|config\/firebase$|\.\/serverQuizClient$|\.\/scopedIdentity$|utils\/helpers$|utils\/fileUpload$/},args=>({path:args.path,namespace:'fixture'}));
-        b.onLoad({filter:/.*/,namespace:'fixture'},args=>({contents:args.path==='firebase/firestore'?`const fail=()=>{throw new Error('Quota exceeded: Firestore must not be called');};export const collection=fail,doc=fail,getDocsFromServer=fail,query=fail,runTransaction=fail,where=fail;`
+        b.onLoad({filter:/.*/,namespace:'fixture'},args=>({contents:args.path==='firebase/firestore'?`const fail=()=>{throw Object.assign(new Error('Missing or insufficient permissions.'),{code:'permission-denied'});};export const collection=fail,doc=fail,getDocsFromServer=fail,query=fail,runTransaction=fail,where=fail;`
           :args.path.endsWith('config/firebase')?'export const db={},appId="fixture";'
-          :args.path.endsWith('scopedIdentity')?'export const SCOPED_AUTH_ENABLED=true;'
+          :args.path.endsWith('scopedIdentity')?`export const SCOPED_AUTH_ENABLED=${scopedAuth};`
           :args.path.endsWith('serverQuizClient')?'export const requestPrivateApi=()=>{throw new Error("Unexpected Firestore API");};'
           :args.path.endsWith('utils/helpers')?'export const postAppsScript=()=>{throw new Error("No image in fixture");};'
           :'export const studentUploadMime=()=>"image/jpeg";export const readFileBase64=async()=>"fixture";',loader:'js'}));

@@ -5,6 +5,7 @@ import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { contentDigest } from '../src/utils/chunkedData.js';
+import { BACKUP_COLLECTIONS } from '../src/utils/backupManifest.js';
 
 test('actual backup service captures chunked assignments and restores their pointer atomically with documents', async () => {
   const directory = await mkdtemp(resolve('node_modules/.backup-test-'));
@@ -54,11 +55,17 @@ test('actual backup service captures chunked assignments and restores their poin
     const original = { rows: [{ teacher: 'Khoa', classes: ['6A'] }] };
     const text = JSON.stringify(original);
     records.set(`${root}/students/a`, { fullName: 'An' });
+    const leave = { studentId: 'a', date: '2026-10-14', status: 'pending', reason: 'Xin nghỉ mẫu' };
+    records.set(`${root}/student_leave_requests/leave-sample`, leave);
     records.set(`${root}/settings/global`, { schoolYear: '2026-2027', adminPass: 'legacy secret' });
     records.set(parent, { chunked: true, generation: 'old', chunkCount: 1, digest: await contentDigest(text) });
     records.set(`${parent}/generations/old/chunks/0`, { generation: 'old', index: 0, text });
     const backup = await captureSystemSnapshot('2026-2027');
-    assert.equal(Object.keys(backup.collections).length, 21);
+    assert.deepEqual(Object.keys(backup.collections).sort(), [...BACKUP_COLLECTIONS].sort());
+    assert.deepEqual(backup.collections.student_leave_requests, [{ id: 'leave-sample', ...leave }]);
+    records.delete(`${root}/student_leave_requests/leave-sample`);
+    await restoreAtomicSnapshot({ version: 1, collections: { student_leave_requests: backup.collections.student_leave_requests } });
+    assert.deepEqual(records.get(`${root}/student_leave_requests/leave-sample`), leave);
     assert.deepEqual(backup.teachingAssignments, original);
     assert.equal(Object.hasOwn(backup.settings, 'adminPass'), false);
     assert.equal(backup.manifest.counts.students, 1);

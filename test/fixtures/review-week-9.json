@@ -1,0 +1,62 @@
+{
+  "complete": true,
+  "warnings": [],
+  "questions": [
+    {
+      "text": "Nghiệm của hệ phương trình [BS]([BS]begin{cases}2x-y=4[BS][BS]x+y=5[BS]end{cases}[BS]) là:",
+      "options": {
+        "a": "[BS](3; 2[BS])",
+        "b": "[BS](2; 3[BS])",
+        "c": "[BS](1; 4[BS])",
+        "d": "[BS](4; 1[BS])"
+      },
+      "answer": "a",
+      "explanation": "Cộng hai phương trình ta được 3x = 9 suy ra x = 3, thay vào tính được y = 2."
+    },
+    {
+      "text": "Giá trị của biểu thức [BS]A = [BS]sqrt{36} - [BS]sqrt{0[BS],16 [BS]cdot 100} + [BS]sqrt{(-4)^{2}}[BS] bằng:",
+      "options": {
+        "a": "4",
+        "b": "6",
+        "c": "8",
+        "d": "10"
+      },
+      "answer": "b",
+      "explanation": "Ta có [BS]A = 6 - 4 + 4 = 6[BS]."
+    },
+    {
+      "text": "Cho tam giác ABC vuông tại A có AB = 9 cm, AC = 12 cm. Độ dài cạnh huyền BC là:",
+      "options": {
+        "a": "13 cm",
+        "b": "14 cm",
+        "c": "15 cm",
+        "d": "16 cm"
+      },
+      "answer": "c",
+      "explanation": "Theo định lý Pythagore, [BS]BC = [BS]sqrt{9^{2} + 12^{2}} = 15[BS] cm."
+    },
+    {
+      "text": "Cho tam giác ABC vuông tại A có AB = 9 cm, AC = 12 cm, BC = 15 cm. Độ dài đường cao AH là:",
+      "options": {
+        "a": "6[BS],5[BS] cm",
+        "b": "7[BS],2[BS] cm",
+        "c": "8[BS],0[BS] cm",
+        "d": "8[BS],4[BS] cm"
+      },
+      "answer": "b",
+      "explanation": "Áp dụng hệ thức lượng, [BS]AH = [BS]frac{AB [BS]cdot AC}{BC} = [BS]frac{9 [BS]cdot 12}{15} = 7[BS],2[BS] cm."
+    },
+    {
+      "text": "Cho tam giác ABC vuông tại A có AB = 9 cm, AC = 12 cm, BC = 15 cm. Giá trị của [BS]sin B[BS] là:",
+      "options": {
+        "a": "0[BS],6",
+        "b": "0[BS],8",
+        "c": "0[BS],75",
+        "d": "1[BS],25"
+      },
+      "answer": "b",
+      "explanation": "Ta có [BS]sin B = [BS]frac{AC}{BC} = [BS]frac{12}{15} = 0[BS],8[BS]."
+    }
+  ],
+  "essays": []
+}

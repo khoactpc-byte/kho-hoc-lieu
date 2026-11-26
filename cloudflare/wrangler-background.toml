@@ -1,0 +1,17 @@
+name = "khl-background"
+main = "../.cloudflare-artifacts/background-worker.mjs"
+compatibility_date = "2026-10-24"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[triggers]
+crons = ["* * * * *"]
+
+[[d1_databases]]
+binding = "PROFILE_INTAKE"
+database_name = "khl-profile-intake"
+database_id = "51d143d1-5f61-49a8-90c2-e791bc6a74bd"

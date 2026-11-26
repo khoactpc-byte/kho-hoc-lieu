@@ -12,13 +12,13 @@ import { buildStudentProfileProvinceOptions, STUDENT_PROFILE_PROVINCE_FIELDS } f
 test('student request client preserves pending requests and prevents duplicate tabs before uploading', async t => {
   const directory = await mkdtemp(resolve('node_modules/.profile-single-request-'));
   const root = 'artifacts/fixture/public/data';
-  let store = memoryStore(), uploads = 0;
+  let store = memoryStore(), uploads = 0, lookupError;
   const mock = {
     collection: (_db, ...parts) => store.collection(parts.join('/')),
     doc: (base, id) => store.doc(`${base.path}/${id}`),
     query: (base, ...filters) => filters.reduce((result, filter) => result.where(...filter), base),
     where: (...args) => args,
-    getDocsFromServer: target => target.get(),
+    getDocsFromServer: target => { if (lookupError) throw lookupError; return target.get(); },
     runTransaction: (_db, callback) => store.runTransaction(callback),
     upload: async () => { uploads++; return { status: 'success', url: 'https://example.com/new.jpg' }; }
   };
@@ -83,6 +83,27 @@ test('student request client preserves pending requests and prevents duplicate t
       await service.submitStudentProfileChange(legacy);
       assert.deepEqual(store.get(`${root}/student_profile_requests/profile-an`).changes, { phone: '456' });
     });
+    await t.test('mismatched district or ward cannot upload images or create a pending request', async () => {
+      for (const address of [
+        { birthProvince: 'Tỉnh Bến Tre', birthDistrict: 'Huyện khác', birthWard: 'Xã A' },
+        { birthProvince: 'Tỉnh Bến Tre', birthDistrict: 'Huyện A', birthWard: 'Xã khác' },
+        { province: 'Thành phố Hồ Chí Minh', ward: 'Phường ngoài tỉnh' }
+      ]) {
+        store = memoryStore(); uploads = 0;
+        const input = options();
+        input.studentProfileEditableFields.push(...Object.keys(address).map(key => ({ key, label: key })));
+        input.studentProfileProvinceOptions = buildStudentProfileProvinceOptions({ provinces: ['TP.HCM'], birthProvinces: ['Bến Tre'] });
+        Object.assign(input.studentProfileDraft, address);
+        input.studentProfileLocationLookup = async kind => kind === 'birth'
+          ? { province: 'Bến Tre', districts: ['Huyện A'], communesByDistrict: { 'Bến Tre|||Huyện A': ['Xã A'] } }
+          : { province: 'TP.HCM', items: ['Phường Chợ Lớn'] };
+        input.studentProfileImages = { portraitUrl: { name: 'photo.jpg' } };
+        await service.submitStudentProfileChange(input);
+        assert.match(input.notices.at(-1)[0], /không thuộc/);
+        assert.equal(uploads, 0); assert.equal(store.commits, 0);
+        assert.deepEqual(input.closed, []);
+      }
+    });
     await t.test('cached pending request blocks immediately without uploading or writing', async () => {
       store = memoryStore(); uploads = 0;
       const input = options();
@@ -102,6 +123,19 @@ test('student request client preserves pending requests and prevents duplicate t
       assert.equal(uploads, 0); assert.deepEqual(store.dump(), before);
       assert.deepEqual(input.states, [true, false]); assert.deepEqual(input.closed, []);
       await assert.rejects(service.assertNoPendingProfileRequest('an'), /đang chờ quản trị viên duyệt/);
+    });
+    await t.test('permission errors keep the draft open and explain how to recover in Vietnamese', async () => {
+      store = memoryStore(); uploads = 0;
+      const input = options();
+      const draft = { ...input.studentProfileDraft };
+      lookupError = Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' });
+      try { await service.submitStudentProfileChange(input); } finally { lookupError = undefined; }
+      assert.match(input.notices.at(-1)[0], /quyền truy cập.*vẫn được giữ.*tải lại trang.*đăng nhập lại/);
+      assert.doesNotMatch(input.notices.at(-1)[0], /Missing or insufficient/);
+      assert.deepEqual(input.studentProfileDraft, draft);
+      assert.deepEqual(input.closed, []);
+      assert.deepEqual(input.states, [true, false]);
+      assert.equal(store.commits, 0); assert.equal(uploads, 0);
     });
     await t.test('two simultaneous tabs produce one immutable pending request', async () => {
       store = memoryStore();

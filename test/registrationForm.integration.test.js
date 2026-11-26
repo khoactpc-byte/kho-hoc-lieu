@@ -19,9 +19,10 @@ test('registration preserves fields, groups campus/class and phone correctly, re
   const config = { currentSchoolYear: '2026-2027', publicApiVersion: 1, schools: [{ key: 'nan', name: 'THCS Nguyễn An Ninh', suffix: 'A' }, { key: 'tqk', name: 'THCS Trần Quang Khải', suffix: 'B' }] };
   const sent = [];
   let deploymentReady = false, bootstrapReads = 0;
-  let resolveSubmission, rejectSubmission;
+  let resolveSubmission, rejectSubmission, releaseBootstrap;
+  let firstBootstrap = true;
   globalThis.__registrationFixture = {
-    bootstrap: async () => { bootstrapReads++; return { success: true, revision: 'one', config: { ...config, publicApiVersion: deploymentReady ? 1 : 0 }, provinces: ['Tỉnh A'], birthProvinces: ['Tỉnh A'] }; },
+    bootstrap: async () => { bootstrapReads++; if (firstBootstrap) { firstBootstrap = false; await new Promise(resolve => { releaseBootstrap = resolve; }); } return { success: true, revision: 'one', config: { ...config, publicApiVersion: deploymentReady ? 1 : 0 }, provinces: ['Tỉnh A'], birthProvinces: ['Tỉnh A'] }; },
     birth: async province => ({ success: true, districts: ['Huyện A'], communesByDistrict: { [`${province}|||Huyện A`]: ['Xã A'] } }),
     address: async () => ({ success: true, items: ['Xã A'] }),
     submit: (...args) => { sent.push(args); return new Promise((resolve, reject) => { resolveSubmission = resolve; rejectSubmission = reject; }); }
@@ -45,6 +46,15 @@ test('registration preserves fields, groups campus/class and phone correctly, re
       element.dispatchEvent(new dom.window.Event(element.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
     });
     const sendForm = () => act(async () => { document.querySelector('form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true })); });
+    assert.ok(input('hoVaTen'), 'personal fields appear while the server is still pending');
+    assert.equal(input('hoVaTen').disabled, false);
+    assert.equal(input('coSoHoc').disabled, true, 'campuses are not guessed before server configuration');
+    assert.equal(document.querySelector('.reg-year'), null, 'no invented school year while loading');
+    await set('hoVaTen', 'Nhập trước khi tải xong');
+    await sendForm(); assert.equal(sent.length, 0);
+    await act(async () => { releaseBootstrap(); });
+    assert.equal(input('hoVaTen').value, 'Nhập trước khi tải xong', 'configuration arrival preserves typed data');
+    assert.equal(input('coSoHoc').disabled, false);
     assert.equal(document.querySelector('[name="tinhTrangHocSinh"]'), null, 'year has no student input');
     assert.equal(document.querySelector('aside'), null, 'the sidebar does not consume form width');
     assert.equal(input('soDienThoai').closest('section').querySelector('h3').textContent, 'Thông tin cá nhân');
@@ -91,7 +101,8 @@ test('registration preserves fields, groups campus/class and phone correctly, re
     await sendForm();
     assert.equal(document.querySelector('.reg-form-heading h2').textContent, 'Gia đình');
     assert.equal(document.querySelector('.reg-academic-list'), null, 'academic results are not repeated in the family step');
-    await set('tinhTrangTamTru', 'Chuẩn bị làm tạm trú'); await set('diXe', 'Không');
+    assert.deepEqual([...input('tinhTrangTamTru').options].map(option => option.value), ['', 'Có tạm trú phường Trung Mỹ Tây', 'Không có tạm trú phường Trung Mỹ Tây']);
+    await set('tinhTrangTamTru', 'Không có tạm trú phường Trung Mỹ Tây'); await set('diXe', 'Không');
     await sendForm();
     assert.equal(document.querySelector('.reg-form-heading h2').textContent, 'Hồ sơ đính kèm');
     assert.equal(document.querySelector('input[aria-label="Căn cước công dân (CCCD)"]'), null);

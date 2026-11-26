@@ -15,7 +15,7 @@ test('independent workspace feeds reduce active listeners and reject late callba
   globalThis.window = dom.window; globalThis.document = dom.window.document; globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   const opened = [], values = {}, names = ['materials', 'notes', 'quizzes', 'quizResults', 'quickResults', 'progress', 'handwritten', 'students', 'admissions', 'attendance', 'profileRequests'];
   const setters = Object.fromEntries(names.map(name => [name, value => { values[name] = value; }]));
-  globalThis.__workspaceFeeds = { onSnapshot(ref, callback) { const feed = { name: ref.name, callback, closed: false }; opened.push(feed); return () => { feed.closed = true; }; } };
+  globalThis.__workspaceFeeds = { onSnapshot(ref, callback) { const feed = { name: ref.name, scope: ref.scope, callback, closed: false }; opened.push(feed); return () => { feed.closed = true; }; } };
   const root = createRoot(dom.window.document.getElementById('root'));
   try {
     const outfile = join(directory, 'hook.mjs');
@@ -28,7 +28,8 @@ test('independent workspace feeds reduce active listeners and reject late callba
       } }] });
     const { useWorkspaceCollections } = await import(pathToFileURL(outfile));
     const notify = () => {}, scope = { user: { uid: 'admin' }, scoped: true, identity: { role: 'admin' }, role: 'admin', isAdmin: true, grade: '6', subject: 'Toán', schoolYear: '2026-2027' };
-    function Harness({ current, screens = {} }) { useWorkspaceCollections(current, setters, screens, notify); return null; }
+    let lastStatus;
+    function Harness({ current, screens = {} }) { lastStatus = useWorkspaceCollections(current, setters, screens, notify); return null; }
     await act(async () => root.render(React.createElement(Harness, { current: scope })));
     assert.equal(opened.filter(feed => !feed.closed).length, 6, 'admin home opens 6 feeds instead of the former 11');
     const roster = opened.find(feed => feed.name === 'students'), admissions = opened.find(feed => feed.name === 'admission_applications');
@@ -39,6 +40,14 @@ test('independent workspace feeds reduce active listeners and reject late callba
     assert.deepEqual(values.materials, []);
     await act(async () => root.render(React.createElement(Harness, { current: { ...scope, subject: 'Ngữ Văn' }, screens: { review: true } })));
     assert.equal(opened.filter(feed => !feed.closed).length, 10, 'review opens four required learning feeds');
+    assert.equal(lastStatus.learningReady, false);
+    await act(async () => opened.filter(feed => !feed.closed).forEach(feed => feed.callback({ docs: [] })));
+    assert.equal(lastStatus.learningReady, true, 'an empty server snapshot is loaded data, not a reason to read again');
+    await act(async () => root.render(React.createElement(Harness, { current: { ...scope, includeHistory: true }, screens: { content: false } })));
+    assert.deepEqual(opened.filter(feed => !feed.closed).map(feed => feed.name).sort(), ['admission_applications', 'student_profile_requests', 'students']);
+    assert.equal(opened.findLast(feed => feed.name === 'students').scope.schoolYear, '', 'old years remain available for historical recovery');
+    assert.equal(opened.filter(feed => feed.name === 'admission_applications').length, 1, 'navigation does not reopen the admission feed');
+    assert.equal(lastStatus.learningReady, false, 'closed learning feeds cannot be reported as current');
     await act(async () => root.render(React.createElement(Harness, { current: { ...scope, user: null, identity: null } })));
     assert.equal(opened.filter(feed => !feed.closed).length, 0);
     roster.callback({ docs: [{ id: 'private-old-user', data: () => ({}) }] }); assert.deepEqual(values.students, []);

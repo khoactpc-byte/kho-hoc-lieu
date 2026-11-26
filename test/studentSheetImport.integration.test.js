@@ -54,20 +54,20 @@ test('Sheet import shows real progress, retains assigned classes and reports par
     const click = element => act(async () => { assert.ok(element, 'expected button'); element.click(); });
     const openSheetUtilities = async () => {
       await click(button('Tiện ích'));
-      await click([...document.querySelectorAll('[role="tablist"][aria-label="Nhóm tiện ích"] [role="tab"]')].find(tab => tab.textContent.startsWith('Web ↔ Sheet')));
+      await click([...document.querySelectorAll('[role="tablist"][aria-label="Nhóm tiện ích"] [role="tab"]')].find(tab => tab.textContent.startsWith('Web → Sheet')));
     };
     const status = () => document.querySelector('[aria-label="Kết quả cập nhật từ Sheet"]');
     root = createRoot(document.getElementById('root'));
     await act(async () => root.render(React.createElement(Manager, { students, currentSchoolYear: '2026-2027', educationLevel: 'thcs', user: { uid: 'admin' } })));
     const start = async () => {
       await openSheetUtilities();
-      await click(button('Sheet → Web: cập nhật hồ sơ'));
+      await click(button('Nhập từ Sheet (thủ công)'));
     };
     await start();
     assert.match(status().textContent, /Đang đọc hồ sơ từ Sheet/);
     assert.equal(reads, 1);
     await openSheetUtilities();
-    assert.equal(button('Sheet → Web: cập nhật hồ sơ').disabled, true, 'a pending import cannot start twice');
+    assert.equal(button('Nhập từ Sheet (thủ công)').disabled, true, 'a pending import cannot start twice');
     await click(button('Đóng bảng tiện ích'));
     const sheetRow = (student, patch = {}) => ({ ...student, currentClassName: '6A', className: '6A', ...patch });
     await act(async () => finishRead({ result: { success: true, items: [sheetRow(students[0], { phone: '0911111111', hocLucLop6: 'Tốt' }),
@@ -180,7 +180,7 @@ test('Sheet import shows real progress, retains assigned classes and reports par
     await render([misplaced]);
     const beforeYearRead = writes.length;
     await openSheetUtilities();
-    await click(button('Sheet → Web: cập nhật hồ sơ'));
+    await click(button('Nhập từ Sheet (thủ công)'));
     await act(async () => finishRead({ result: { success: true, items: [sheetRow(misplaced, { rowNumber: 119, schoolYear: '2026-2027', currentClassName: '9A', classHistory: { '2026-2027': '9A' } })] } }));
     assert.match(compare().textContent, /Năm nhập học \(Sheet\)/);
     assert.match(compare().textContent, /Sai năm hồ sơ web/);

@@ -54,6 +54,32 @@ test('repeated grades keep each year result, dropouts stop projections and re-en
   assert.equal(droppedRows[5].className, '');
 });
 
+test('student history reads both annual results saved in the promotion for its source year', () => {
+  const student = record('now', '2026-2027', '7A', { enrollmentYear: '2025-2026', entryGrade: '6',
+    promotion: { sourceSchoolYear: '2025-2026', targetSchoolYear: '2026-2027', sourceClassName: '6A', targetClassName: '7A', academicResult: 'Đạt', conductResult: 'Tốt', outcome: 'promote' } });
+  const rows = history(student);
+  assert.equal(rows[0].academic, 'Đạt');
+  assert.equal(rows[0].conduct, 'Tốt');
+  assert.equal(rows[1].academic, '');
+  assert.equal(rows[1].conduct, '', 'the current year cannot reuse the previous year conduct');
+  assert.equal(rows[2].conduct, '', 'future projected years have no result');
+  const old = record('old', '2025-2026', '6A', { hocLucLop6: 'Khá', hanhKiemLop6: 'Khá' });
+  const authoritative = history(student, [old]);
+  assert.equal(authoritative[0].academic, 'Khá');
+  assert.equal(authoritative[0].conduct, 'Khá', 'a saved yearly record remains authoritative');
+});
+
+test('promotion results do not fill a conflicting class grade or another repeated year', () => {
+  const student = record('now', '2026-2027', '7A', { enrollmentYear: '2024-2025', entryGrade: '6',
+    classHistory: { '2024-2025': '6A', '2025-2026': '6A' },
+    promotion: { sourceSchoolYear: '2025-2026', targetSchoolYear: '2026-2027', sourceClassName: '6A', academicResult: 'Đạt', conductResult: 'Tốt' } });
+  const rows = history(student);
+  assert.equal(rows[0].conduct, '');
+  assert.equal(rows[1].conduct, 'Tốt');
+  const conflict = history({ ...student, classHistory: { '2025-2026': '8A' } });
+  assert.equal(conflict[1].conduct, '');
+});
+
 test('a dropped profile keeps its last class visible in the history row even though the current class is blank', () => {
   const student = record('drop', '2025-2026', '', {
     enrollmentYear: '2025-2026', entryGrade: '8', status: 'dropped', dropoutYear: '2025-2026', dropoutPreviousClassName: '8A'

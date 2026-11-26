@@ -1,4 +1,4 @@
-import { collection, getDocsFromServer, query, where } from 'firebase/firestore';
+import { collection, getDocsFromServer, query, where } from './coreFirestore';
 import { appId, auth, db } from '../config/firebase';
 import { ADMIN_SERVER_SESSION_STORAGE_KEY, STAFF_SERVER_SESSION_STORAGE_KEY } from '../config/sessionKeys';
 import { exchangeScopedIdentity, SCOPED_AUTH_ENABLED, STUDENT_SESSION_KEY } from './scopedIdentity';
@@ -6,6 +6,7 @@ import { clearRememberedLogin, readRememberedLogin, saveLoginPreference, storeRe
 import { PROFILE_INTAKE_ENABLED } from './profileIntake';
 import { intakeStudentFromVerifiedSession } from '../utils/profileIntakeStudent';
 import { isFirestoreQuotaError } from '../utils/firestoreErrors';
+import {CLOUD_CORE_ENABLED,loadCoreStudent} from './cloudCore';
 
 const keys = { adminSessionToken: ADMIN_SERVER_SESSION_STORAGE_KEY, staffSessionToken: STAFF_SERVER_SESSION_STORAGE_KEY, studentSessionToken: STUDENT_SESSION_KEY };
 const sessionTokens = () => Object.fromEntries(Object.entries(keys).map(([name, key]) => [name, window.sessionStorage.getItem(key) || '']));
@@ -25,6 +26,7 @@ export async function requestBrowserLogin(payload, { signal, timeoutMs = 25000 }
   } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
 }
 export async function rememberBrowserLogin({ remember, username, isCurrent = () => true, signal, notify = () => {} }) {
+  if(CLOUD_CORE_ENABLED)window.dispatchEvent(new window.Event('cloud-core-updated'));
   lastBrowserLoginAt = Date.now();
   saveLoginPreference(remember, username);
   if (!remember) { clearRememberedLogin(); return; }
@@ -50,7 +52,8 @@ export async function restoreBrowserLogin({ signal, isCurrent = () => true } = {
   if (!isCurrent() || signal?.aborted) throw new DOMException('Đã hủy khôi phục đăng nhập.', 'AbortError');
   let student;
   if (result.role === 'student') {
-    if (SCOPED_AUTH_ENABLED) {
+    if(CLOUD_CORE_ENABLED)student=await loadCoreStudent(result.studentSessionToken,{signal});
+    else if (SCOPED_AUTH_ENABLED) {
       const verified = await exchangeScopedIdentity({ kind: 'student-session', accessCode: result.studentProfile.accessCode, studentSessionToken: result.studentSessionToken }, { signal, remember: !!saved });
       student = verified.student;
     } else {
@@ -69,6 +72,7 @@ export async function restoreBrowserLogin({ signal, isCurrent = () => true } = {
   } else throw new Error('Phiên đăng nhập không hợp lệ.');
   if (!isCurrent() || signal?.aborted) throw new DOMException('Đã hủy khôi phục đăng nhập.', 'AbortError');
   Object.entries(keys).forEach(([name, key]) => { if (result[name]) window.sessionStorage.setItem(key, result[name]); else window.sessionStorage.removeItem(key); });
+  if(CLOUD_CORE_ENABLED)window.dispatchEvent(new window.Event('cloud-core-updated'));
   const claims = SCOPED_AUTH_ENABLED ? (await auth.currentUser.getIdTokenResult()).claims : null;
   lastBrowserLoginAt = Date.now();
   return { ...result, student, claims };

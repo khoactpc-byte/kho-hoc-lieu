@@ -2,44 +2,69 @@ name: Update Cloudflare website
 
 on:
   workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: Full SHA of the reviewed codex/cloudflare-live branch tip
+        required: true
+        type: string
+      publish:
+        description: Publish the verified package to Cloudflare Pages production
+        default: false
+        type: boolean
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    shell: bash
 
 concurrency:
   group: cloudflare-htcdtrungmytay-production
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
-      - name: Read the Cloudflare website branch
+      - name: Check out the Cloudflare website branch
         uses: actions/checkout@v6
         with:
-          ref: codex/cloudflare-live
+          ref: refs/heads/codex/cloudflare-live
           persist-credentials: false
+
+      - name: Verify the requested commit
+        env:
+          EXPECTED_COMMIT: ${{ inputs.commit_sha }}
+        run: |
+          if [[ ! "$EXPECTED_COMMIT" =~ ^[0-9a-f]{40}$ ]] || [[ "$(git rev-parse HEAD)" != "$EXPECTED_COMMIT" ]]; then
+            echo 'The requested SHA must match the current codex/cloudflare-live branch tip.'
+            exit 1
+          fi
 
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version-file: .node-version
           cache: npm
 
-      - name: Check deployment credentials
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          test -n "$CLOUDFLARE_API_TOKEN" || { echo 'Missing CLOUDFLARE_API_TOKEN secret'; exit 1; }
-          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo 'Missing CLOUDFLARE_ACCOUNT_ID secret'; exit 1; }
+      - name: Set up Java for Firestore Emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Check the API gateway and login error handling
-        run: node --test test/cloudflareGateway.test.js test/serviceErrors.test.js
+      - name: Check web and Cloudflare code
+        run: |
+          npm run lint
+          npm run test:ci
+
+      - name: Check rules and transactions in Firestore Emulator
+        run: npm exec --yes --package=firebase-tools@15.32.1 -- firebase emulators:exec --project demo-khl-review --only firestore --config firebase.secure-ready.json 'npm run test:rules'
 
       - name: Build the website
         env:
@@ -54,9 +79,59 @@ jobs:
           test -n "$VITE_SUPABASE_LESSON_SYNC_ENABLED" || { echo 'Missing VITE_SUPABASE_LESSON_SYNC_ENABLED variable'; exit 1; }
           npm run build
 
+      - name: Record the release files and checksums
+        env:
+          EXPECTED_COMMIT: ${{ inputs.commit_sha }}
+        run: |
+          release="$RUNNER_TEMP/cloudflare-release"
+          mkdir -p "$release"
+          cp .cloudflare-artifacts/{htcdtrungmytay.zip,manifest.json,background-worker.mjs} wrangler.toml "$release/"
+          cd "$release"
+          printf '%s\n' "$EXPECTED_COMMIT" > commit.txt
+          printf '%s  htcdtrungmytay.zip\n' "$(jq -r .sha256 manifest.json)" | sha256sum -c -
+          sha256sum htcdtrungmytay.zip manifest.json background-worker.mjs wrangler.toml commit.txt > SHA256SUMS
+
+      - name: Save the verified release package
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloudflare-${{ inputs.commit_sha }}
+          path: ${{ runner.temp }}/cloudflare-release/
+          if-no-files-found: error
+
+  deploy:
+    if: ${{ inputs.publish }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download the package from this run
+        uses: actions/download-artifact@v4
+        with:
+          name: cloudflare-${{ inputs.commit_sha }}
+          path: release
+
+      - name: Verify and extract the website package
+        working-directory: release
+        env:
+          EXPECTED_COMMIT: ${{ inputs.commit_sha }}
+        run: |
+          sha256sum -c SHA256SUMS
+          test "$(cat commit.txt)" = "$EXPECTED_COMMIT"
+          unzip -q htcdtrungmytay.zip -d dist
+          test -f dist/_worker.js && test -f dist/_routes.json
+
+      - name: Check deployment credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo 'Missing CLOUDFLARE_API_TOKEN secret'; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo 'Missing CLOUDFLARE_ACCOUNT_ID secret'; exit 1; }
+
       - name: Publish the built website to the existing project
         uses: cloudflare/wrangler-action@v4
         with:
+          workingDirectory: release
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: pages deploy dist --project-name=htcdtrungmytay --branch=main

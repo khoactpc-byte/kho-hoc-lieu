@@ -1,4 +1,4 @@
-import { collection, query, where } from 'firebase/firestore';
+import { collection, query, where } from './coreFirestore';
 import { appId, db } from '../config/firebase';
 
 export function scopedCollection(name, identity, context = {}) {

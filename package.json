@@ -6,9 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build --config vite.cloudflare.config.js && node scripts/package-cloudflare.mjs",
-    "lint": "eslint src test netlify scripts/*.mjs *.config.js --max-warnings=0",
+    "lint": "eslint src test netlify cloudflare scripts/*.mjs *.config.js --max-warnings=0",
     "lint:all": "npm run lint",
     "test": "node --test test/*.test.js",
+    "test:ci": "node scripts/test-web.mjs",
     "test:rules": "node scripts/test-rules.mjs",
     "check:syntax": "node scripts/check-syntax.mjs",
     "check": "npm test && npm run lint && npm run check:syntax && npm run build",
@@ -53,6 +54,6 @@
     "vite": "^7.3.6"
   },
   "engines": {
-    "node": "^20.19.0 || >=22.12.0"
+    "node": "^22.13.0 || >=24"
   }
 }

@@ -13,6 +13,7 @@ test('admin profiles save dropouts without classes and offer bounded school year
   const previous = Object.fromEntries(['window', 'document', 'localStorage', 'IS_REACT_ACT_ENVIRONMENT'].map(key => [key, globalThis[key]]));
   Object.assign(globalThis, { window: windowObject, document: windowObject.document, localStorage: windowObject.localStorage, IS_REACT_ACT_ENVIRONMENT: true });
   windowObject.savedProfiles = [];
+  windowObject.sheetSyncCalls = 0;
   const notices = [];
   let root;
   try {
@@ -26,7 +27,7 @@ test('admin profiles save dropouts without classes and offer bounded school year
           else if (args.path.endsWith('config/firebase')) contents = 'export const db={},appId="fixture";';
           else if (args.path.endsWith('utils/helpers')) contents = 'export const postAppsScript=async()=>{throw new Error("Unexpected Sheet request");};export const IMAGE_DRIVE_FOLDER_ID="fixture";';
           else if (args.path.endsWith('jsonpClient')) contents = 'export const requestJsonp=async()=>({success:true,provinces:[],communes:{}});';
-          else contents = 'export const saveStudentRecord=async(student,options)=>{window.savedProfiles.push({student,options});return student;};export const retryStudentSync=async()=>{};export const deleteStudentRecord=async()=>{throw new Error("Unexpected delete");};export const retryPendingStudentSync=deleteStudentRecord;';
+          else contents = 'export const saveStudentRecord=async(student,options)=>{window.savedProfiles.push({student,options});return student;};export const retryStudentSync=async()=>{window.sheetSyncCalls++;return new Promise(()=>{});};export const deleteStudentRecord=async()=>{throw new Error("Unexpected delete");};export const retryPendingStudentSync=deleteStudentRecord;';
           if (args.path === 'firebase/firestore') contents += 'export const getDocFromServer=async()=>{throw new Error("Unexpected cleanup read");}; export const runTransaction=async()=>{throw new Error("Unexpected cleanup transaction");};';
           return { contents, loader: 'js' };
         });
@@ -66,6 +67,8 @@ test('admin profiles save dropouts without classes and offer bounded school year
     await select('Giới tính', 'Nữ');
     await click(button('Lưu hồ sơ'));
     assert.equal(dialog(), null);
+    assert.equal(windowObject.sheetSyncCalls, 0, 'saving must finish even when Sheet never responds');
+    assert.match(notices.at(-1)[0], /Đã lưu hồ sơ trên Web.*Chờ đồng bộ/);
     assert.equal(windowObject.savedProfiles.length, 1, 'a dropout without a class reaches persistence');
     const savedDropout = windowObject.savedProfiles[0];
     assert.equal(savedDropout.student.status, 'dropped');

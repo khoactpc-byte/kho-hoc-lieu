@@ -1,10 +1,11 @@
-import { collection, doc, getDocFromServer, getDocsFromServer, limit, query, runTransaction, where } from 'firebase/firestore';
+import { collection, doc, getDocFromServer, getDocsFromServer, limit, query, runTransaction, where } from './coreFirestore';
+import { CLOUD_CORE_ENABLED } from './cloudCore';
 import { appId, db } from '../config/firebase';
 import { sameData } from '../utils/dataEquality';
 import { processRecords } from '../utils/bulkOperations';
 import { assertStudentSchoolYear, getSchoolYearStart } from '../utils/schoolYearText';
 import { buildStudentYearReconciliation } from '../utils/studentYearReconciliation';
-import { getStudentEntryGrade, normalizeSchoolYearKey } from '../utils/schoolClasses';
+import { getStudentEntryGrade, getStudentSchoolCode, normalizeSchoolCode, normalizeSchoolYearKey } from '../utils/schoolClasses';
 import { PROFILE_DOCUMENT_FIELDS, hasNewProfileFiles, replacedProfileFileIds } from '../utils/profileDocumentFiles';
 export { createHistoricalStudentRecord } from './historicalStudentRecovery';
 
@@ -24,16 +25,21 @@ export async function saveStudentRecord(input, { codePrefix, allocateCode = fals
   const prefix = String(codePrefix || '').toUpperCase();
   if ((allocateCode || !input.accessCode && !initial?.accessCode) && !/^HS\d{3,12}$/.test(prefix)) throw new Error('Thiếu tiền tố hợp lệ để cấp mã học sinh.');
   let candidate = String(input.accessCode || initial?.accessCode || '').trim().toUpperCase();
+  const baseCounter = (allocateCode || !candidate) && prefix ? (await getDocFromServer(ref('student_code_counters', prefix))).data() : null;
+  const externalAcademicBook = CLOUD_CORE_ENABLED && academicDecision?.scorebook?.id
+    ? (await getDocFromServer(ref('scorebooks', academicDecision.scorebook.id))).data()
+    : undefined;
   for (let attempt = 0; attempt < 1000; attempt++) {
     if (allocateCode || !candidate) {
-      const counter = (await getDocFromServer(ref('student_code_counters', prefix))).data();
-      const next = counter?.next ?? 1;
+      const next = baseCounter?.next ?? 1;
       if (!Number.isSafeInteger(next) || next < 1) throw new Error('Bộ cấp mã cần đối soát. Chưa sửa hồ sơ.');
       candidate = `${prefix}${String(next + attempt).padStart(2, '0')}`;
     }
     if (!/^HS\d{3,15}$/.test(candidate)) throw new Error('Mã học sinh không hợp lệ.');
     // Seed protection for legacy records lacking a registry. All new writers also reserve transactionally.
     const duplicates = (await getDocsFromServer(query(records('students'), where('accessCode', '==', candidate), limit(32)))).docs;
+    const knownKey = initial?.studentKey || initial?.accessCode || '';
+    if (allocateCode && duplicates.some(item => item.id !== target.id && item.id !== (input.previousStudentId || '') && (!knownKey || (item.data().studentKey || item.data().accessCode) !== knownKey))) continue;
     const result = await runTransaction(db, async transaction => {
       const current = (await transaction.get(target)).data();
       const settings = (await transaction.get(ref('settings', 'global'))).data() || {};
@@ -106,7 +112,11 @@ export async function saveStudentRecord(input, { codePrefix, allocateCode = fals
         transaction.delete(target);
         return { ...data, id: sourceId, collapsedStudentId: target.id };
       }
-      if (sourceId && (!source || sourceId === target.id || String(source.schoolYear || '') >= String(input.schoolYear || '') || source.schoolCode !== input.schoolCode)) throw new Error('Hồ sơ năm trước không hợp lệ hoặc khác cơ sở. Đối soát trước khi nối định danh.');
+      const sourceYearStart = getSchoolYearStart(source?.schoolYear), inputYearStart = getSchoolYearStart(input.schoolYear);
+      const invalidYearOrder = sourceYearStart && inputYearStart ? sourceYearStart >= inputYearStart : String(source?.schoolYear || '') >= String(input.schoolYear || '');
+      const sourceCampus = source ? (normalizeSchoolCode(source.schoolCode) || getStudentSchoolCode(source)) : '';
+      const inputCampus = normalizeSchoolCode(input?.schoolCode) || getStudentSchoolCode(input);
+      if (sourceId && (!source || sourceId === target.id || invalidYearOrder || sourceCampus !== inputCampus)) throw new Error('Hồ sơ năm trước không hợp lệ hoặc khác cơ sở. Đối soát trước khi nối định danh.');
       if (sourceId && getSchoolYearStart(input.enrollmentYear) && getSchoolYearStart(source.schoolYear) < getSchoolYearStart(input.enrollmentYear)) {
         throw new Error('Hồ sơ được nối nằm trước năm nhập học. Cần sửa năm hồ sơ web, không tạo lịch sử học trước khi nhập học.');
       }
@@ -117,7 +127,7 @@ export async function saveStudentRecord(input, { codePrefix, allocateCode = fals
         const expectedBook = academicDecision.scorebook;
         if (!expectedSource?.id || !expectedBook?.id) throw new Error('Thiếu hồ sơ/sổ điểm năm trước để xét lớp.');
         const academicSource = (await transaction.get(ref('students', expectedSource.id))).data();
-        const academicBook = (await transaction.get(ref('scorebooks', expectedBook.id))).data();
+        const academicBook = CLOUD_CORE_ENABLED ? externalAcademicBook : (await transaction.get(ref('scorebooks', expectedBook.id))).data();
         if (!sameData(plain(academicSource || {}), plain(expectedSource)) || !sameData(plain(academicBook || {}), plain(expectedBook))) {
           throw new Error('Hồ sơ hoặc điểm năm trước vừa thay đổi. Mở lại bảng đối chiếu để xét lớp.');
         }

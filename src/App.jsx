@@ -1,3 +1,4 @@
+import { uploadMaterialBatch } from './services/materialUploads';
 import { useWorkspaceCollections } from './hooks/useWorkspaceCollections';
 import { useSessionLease } from './hooks/useSessionLease';
 import { usePendingRegistrationCount } from './hooks/usePendingRegistrationCount';
@@ -22,7 +23,9 @@ import { useLessonDelivery } from './hooks/useLessonDelivery';
 import LessonDeliveryPanel from './components/LessonDeliveryPanel';
 import TeacherHeaderActions from './components/TeacherHeaderActions';
 import PwaInstallButton from './components/PwaInstallButton';
-import TeacherSplitScreen from './components/TeacherSplitScreen';
+import StudentEssayUploadBox from './components/StudentEssayUploadBox';
+import { mergeEssayUploadPages, prepareStudentSubmissionFile, reorderEssayUploadPage, rotateEssayUploadPage } from './utils/studentEssayUpload';
+const TeacherSplitScreen = lazy(() => import('./components/TeacherSplitScreen'));
 import { readSupabaseStudentLesson, SUPABASE_LESSONS_ENABLED } from './services/supabaseLessons';
 import { createLessonPdfImportService } from './services/lessonPdfImport';
 import { recordBelongsToStudent, findStudentAttendanceRecord, studentWorkKey } from './utils/studentRecords';
@@ -36,7 +39,7 @@ import { resolveConversationStudent } from './utils/studentConversations';
 import { createPortal } from 'react-dom';
 import { createAsyncScope } from './utils/asyncScope';
 import { PROFILE_REQUEST_PENDING_MESSAGE } from './utils/profileRequestPolicy';
-import { readFileBase64, studentUploadMime, STUDENT_UPLOAD_ACCEPT } from './utils/fileUpload';
+import { readFileBase64, studentUploadMime } from './utils/fileUpload';
 import { findPromotionTarget, assertPromotionPreviewCurrent } from './utils/promotionTargets';
 import { grade9CompletionFields, THCS_COMPLETED_CLASS } from './utils/studentCompletion';
 import { applyStudentTransitions } from './services/studentTransitions';
@@ -51,14 +54,12 @@ import useAdminTeaching from './hooks/useAdminTeaching';
 import AdminTeachingToolbar from './components/AdminTeachingToolbar';
 import { useDefaultLearningGrade } from './hooks/useDefaultLearningGrade';
 import { updateStudentProfileAddressDraft } from './utils/studentProfileProvinces';
+import { additionalStudentProfileValues } from './utils/studentIdentityFields';
 import useStudentProfileLocations from './hooks/useStudentProfileLocations';
 import useStudentProfileAcademicHistory from './hooks/useStudentProfileAcademicHistory';
 import TeacherSubjectSelect from './components/TeacherSubjectSelect';
 import TeacherClassPicker from './components/TeacherClassPicker';
 import TeacherIdentity from './components/TeacherIdentity';
-import TeacherQuizManager from './components/TeacherQuizManager';
-import TeacherEssayReview from './components/TeacherEssayReview';
-import EssayGradingPanel from './components/EssayGradingPanel';
 import ReturnedEssayReview from './components/ReturnedEssayReview';
 import StudentEssayMessage from './components/StudentEssayMessage';
 import { sameEssayAnnotations } from './utils/essayAnnotations';
@@ -66,30 +67,35 @@ import { requestEssayWork } from './services/essayWork';
 import { buildEssayGradingPrompt, essayReviewNumberText, essayReviewValues } from './utils/essayGrading';
 import {essayDraftStudentComment,studentEssayComment} from './utils/essayFeedback';
 import {essaySaveErrorMessage} from './utils/essayDelivery';
-import TeacherQuizWorkspace, { TeacherQuizPublishPanel } from './components/TeacherQuizWorkspace';
 import { sortTeachingSubjects, teacherClassLabel } from './utils/teacherPresentation';
 import { listDriveFiles } from './services/driveClient';
 import { sanitizeHtml } from './utils/safeHtml';
 import { normalizeMathDelimiters, normalizeMathHtml, formatMathPlainText, formatQuizAiText, splitQuizHtml, composeQuizHtml, quizHtmlToPromptText, QUIZ_ANSWER_MATH_INSTRUCTION } from './utils/quizContent';
-import QuickQuizPreview from './components/QuickQuizPreview';
 import { prepareTeacherQuizDraft, selfQuizDraftToHtml } from './utils/teacherQuizDraft';
-import QuizAnswerEditor from './components/QuizAnswerEditor';
-import QuizComposerToolbar from './components/QuizComposerToolbar';
 import { lessonReviewPrompt } from './utils/lessonReview';
 import { prepareAiLessonReview } from './utils/aiLessonReview';
 import { lessonReviewBatchPayload } from './utils/lessonReviewBatch';
 import { generateQuickLessonReview, generateVerifiedLessonReview } from './services/verifiedLessonReview';
 import { validateLessonReviewMath } from './services/lessonReviewMath';
 import { QUIZ_FORMULA_PROMPT, aiCompletionIssue, renderedQuizMathIssue, quizQualityIssues } from './utils/quizQuality';
-import AiQuestionResult, { AiQuestionSaveBar } from './components/AiQuestionResult';
 import LessonReviewChips from './components/LessonReviewChips';
 import LessonReviewOptions from './components/LessonReviewOptions';
 import { clearLessonReview } from './services/lessonReview';
 import { createLessonReviewBatchService } from './services/lessonReviewBatch';
 import LessonReviewCreateButton from './components/LessonReviewCreateButton';
-import AdminCheckWorkspace from './components/AdminCheckWorkspace';
-import TeacherLearningMaterialTracker from './components/TeacherLearningMaterialTracker';
 import { buildLearningMaterialRows } from './utils/learningMaterialStats';
+const TeacherQuizManager = lazy(() => import('./components/TeacherQuizManager'));
+const TeacherEssayReview = lazy(() => import('./components/TeacherEssayReview'));
+const EssayGradingPanel = lazy(() => import('./components/EssayGradingPanel'));
+const TeacherQuizWorkspace = lazy(() => import('./components/TeacherQuizWorkspace'));
+const TeacherQuizPublishPanel = lazy(() => import('./components/TeacherQuizWorkspace').then(m => ({ default: m.TeacherQuizPublishPanel })));
+const QuickQuizPreview = lazy(() => import('./components/QuickQuizPreview'));
+const QuizAnswerEditor = lazy(() => import('./components/QuizAnswerEditor'));
+const QuizComposerToolbar = lazy(() => import('./components/QuizComposerToolbar'));
+const AiQuestionResult = lazy(() => import('./components/AiQuestionResult'));
+const AiQuestionSaveBar = lazy(() => import('./components/AiQuestionResult').then(m => ({ default: m.AiQuestionSaveBar })));
+const AdminCheckWorkspace = lazy(() => import('./components/AdminCheckWorkspace'));
+const TeacherLearningMaterialTracker = lazy(() => import('./components/TeacherLearningMaterialTracker'));
 import HomeNewsCard from './components/HomeNewsCard';
 import MobileNewsList from './components/MobileNewsList';
 import HomeUpdateTicker from './components/HomeUpdateTicker';
@@ -104,19 +110,18 @@ import TeacherLessonPreview from './components/TeacherLessonPreview';
 import LessonAnswerVisibilityControl from './components/LessonAnswerVisibilityControl';
 import { lessonAnswerState, setLessonAnswersVisible, studentLessonHtml } from './utils/lessonAnswers';
 import LessonToolbar from './components/LessonToolbar';
-import LessonNormalizeDialog from './components/LessonNormalizeDialog';
 import useLessonNormalization from './hooks/useLessonNormalization';
 import useLessonRemoval from './hooks/useLessonRemoval';
 import { lessonUsesMath } from './utils/lessonSubject';
 import { observeReviewAnswerLayout } from './utils/reviewAnswerLayout';
-import { createNewsPreview } from './utils/newsPreview';
 import { saveLegacyQuizContent } from './services/learningUpdates';
 import { normalizeNumericScore } from './utils/scoreValues';
 import { draftPatch } from './utils/documentDraft';
 import React, { lazy, Suspense, useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import PasswordWorkspace from './components/PasswordWorkspace';
 import UnifiedLoginDialog from './components/UnifiedLoginDialog';
-import StudentAccountManager from './components/StudentAccountManager';
+const LessonNormalizeDialog = lazy(() => import('./components/LessonNormalizeDialog'));
+const PasswordWorkspace = lazy(() => import('./components/PasswordWorkspace'));
+const StudentAccountManager = lazy(() => import('./components/StudentAccountManager'));
 import { normalizeLoginUsername, isStudentUsername } from './utils/loginAccount';
 import LearningSubjectPanel from './components/LearningSubjectPanel';
 import LearningWeekList from './components/LearningWeekList';
@@ -125,14 +130,15 @@ import {
   BookOpen, User, GraduationCap, ChevronRight, ChevronLeft,
   FileText, Link as LinkIcon, MonitorPlay, Plus, Trash2, Home, 
   Image as ImageIcon, Save, Loader2, CheckCircle2, Folder, X, 
-  ExternalLink, Copy, Download, Library, Bell, Newspaper,
-  Calendar, Clock, Sparkles, UploadCloud, RefreshCw, ListChecks, Maximize, 
+  ExternalLink, Copy, Library, Bell, Newspaper,
+  Clock, Sparkles, UploadCloud, RefreshCw, ListChecks, Maximize, 
   Minimize, ArrowUpAZ, ArrowDownAZ, Bold, Italic, Palette,
   Camera, ArrowUp,
   ArrowDown, ChevronDown, ChevronUp, Pin, Briefcase, Pencil, Eye, EyeOff,
-  MoreVertical, Mail
+  MoreVertical, Mail, LogOut, ArrowLeft
 } from 'lucide-react';
-import { collection, onSnapshot, addDoc, deleteDoc, doc, setDoc, updateDoc, getDoc, getDocs, getDocsFromServer, query, where, deleteField, increment } from 'firebase/firestore';
+import { collection, onSnapshot, addDoc, deleteDoc, doc, setDoc, updateDoc, getDoc, getDocs, getDocsFromServer, query, where, deleteField, increment } from './services/coreFirestore';
+import {CLOUD_CORE_ENABLED,loadCoreStudent} from './services/cloudCore';
 import { signInAnonymously, onAuthStateChanged, signInWithCustomToken } from 'firebase/auth';
 import { auth, db, appId } from './config/firebase';
 const TeacherAccountManager = lazy(() => import('./components/TeacherAccountManager'));
@@ -344,7 +350,9 @@ const STUDENT_PROFILE_EDIT_FIELDS = [
   { key: 'hometownProvince', label: 'Tỉnh quê quán' },
   { key: 'hometownDistrict', label: 'Huyện quê quán' },
   { key: 'hometownWard', label: 'Xã quê quán' },
-  { key: 'identityCode', label: 'Mã định danh' },
+  { key: 'ethnicity', label: 'Dân tộc', type: 'ethnicity' },
+  { key: 'identityCode', label: 'Mã định danh (CCCD)' },
+  { key: 'identityIssueDate', label: 'Ngày cấp CCCD', type: 'date' },
   { key: 'phone', label: 'Số điện thoại' },
   { key: 'province', label: 'Tỉnh / Thành' },
   { key: 'ward', label: 'Xã / Phường' },
@@ -356,10 +364,12 @@ const STUDENT_PROFILE_EDIT_FIELDS = [
   { key: 'fatherBirthYear', label: 'Năm sinh cha' },
   { key: 'fatherJob', label: 'Nghề nghiệp cha' },
   { key: 'fatherPhone', label: 'SĐT cha' },
+  { key: 'fatherIdentityCode', label: 'CCCD/CMND cha' },
   { key: 'motherName', label: 'Tên mẹ' },
   { key: 'motherBirthYear', label: 'Năm sinh mẹ' },
   { key: 'motherJob', label: 'Nghề nghiệp mẹ' },
   { key: 'motherPhone', label: 'SĐT mẹ' },
+  { key: 'motherIdentityCode', label: 'CCCD/CMND mẹ' },
   { key: 'temporaryStatus', label: 'Tình trạng tạm trú' },
   { key: 'transport', label: 'Đi xe' }
 ];
@@ -392,7 +402,8 @@ const STUDENT_PROFILE_IMAGE_FIELDS = [
   { key: 'portraitUrl', label: 'Ảnh thẻ', filename: 'anh_the' },
   { key: 'birthCertificateUrl', label: 'Ảnh khai sinh', filename: 'khai_sinh' },
   { key: 'identityCardUrl', label: 'Ảnh căn cước', filename: 'can_cuoc' },
-  { key: 'transcriptUrl', label: 'Ảnh học bạ', filename: 'hoc_ba' }
+  { key: 'transcriptUrl', label: 'Ảnh học bạ', filename: 'hoc_ba' },
+  { key: 'residenceDocumentUrl', label: 'Giấy xác nhận cư trú / VNeID', filename: 'cu_tru_vneid' }
 ];
 
 const LESSON_THEORY_TARGET_MS = 30 * 60 * 1000;
@@ -656,6 +667,8 @@ function App() {
   const [passwordInput, setPasswordInput] = useState('');
   const [teacherUsername, setTeacherUsername] = useState(() => loginPreference().username);
   const [signedInTeacherProfile, setTeacherProfile] = useState(null);
+  const materialUploadReceiptsRef = useRef(new WeakMap());
+  const materialUploadBusyRef = useRef(false);
   const loginSequenceRef = useRef(0);
   const activeLoginRequestRef = useRef(null);
   const loginAbortRef = useRef(null);
@@ -755,7 +768,6 @@ function App() {
   const [adminCheckSubject, setAdminCheckSubject] = useState('all');
   const [adminCheckView, setAdminCheckView] = useState('uploads');
   const [adminCheckSubmissionFilter, setAdminCheckSubmissionFilter] = useState('all');
-  const [mobileHomeTab, setMobileHomeTab] = useState('notifications'); 
   const [teacherTab, setTeacherTab] = useState('giang_day');
   const [newsList, setNewsList] = useState([]);
   const [studentMailboxMessages, setStudentMailboxMessages] = useState([]);
@@ -891,10 +903,26 @@ function App() {
   const noteBaseLayoutRef = useRef(new Map());
   const noteSavingRequestsRef = useRef(new Set());
   const saveTrackedLessonDraft = useCallback(async draft => {
-    const entry = { draft, promise: saveLessonDraft(draft) };
+    const previousEntries = [...noteSavingRequestsRef.current].filter(item => item.draft.noteId === draft.noteId);
+    let effectiveDraft = draft;
+    let resolveDone;
+    const entry = { draft, promise: new Promise(resolve => { resolveDone = resolve; }) };
     noteSavingRequestsRef.current.add(entry);
-    try { await entry.promise; return draft; }
-    finally { noteSavingRequestsRef.current.delete(entry); }
+    try {
+      if (previousEntries.length) {
+        const settled = await Promise.allSettled(previousEntries.map(async item => { await item.promise; return item.draft; }));
+        const lastFulfilled = settled.filter(r => r.status === 'fulfilled').at(-1)?.value;
+        if (lastFulfilled) {
+          effectiveDraft = { ...draft, baseContent: lastFulfilled.content, baseLayoutMode: lastFulfilled.layoutMode };
+          entry.draft = effectiveDraft;
+        }
+      }
+      await saveLessonDraft(effectiveDraft);
+      return effectiveDraft;
+    } finally {
+      noteSavingRequestsRef.current.delete(entry);
+      resolveDone?.();
+    }
   }, []);
   const driveRequestRef = useRef(0);
   const notificationTimeoutRef = useRef(null);
@@ -903,6 +931,8 @@ function App() {
   const studentSubmitSectionRef = useRef(null);
 
   const submissionFilePickerActiveRef = useRef(false);
+  const submissionPickerTimerRef = useRef(null);
+  const narrowDesktopHome = useNarrowScreen(1024);
   const autoSelfQuizSubmitKeyRef = useRef('');
   const autoEssayLockKeyRef = useRef('');
   const essayPromptRef = useRef(null);
@@ -948,7 +978,8 @@ function App() {
   const aiGenerationRef = useRef(0);
   const [studentName, setStudentName] = useState('');
   const [submissionFile, setSubmissionFile] = useState(null);
-  const [submissionPreviewUrl, setSubmissionPreviewUrl] = useState('');
+  const [submissionPages, setSubmissionPages] = useState([]);
+  const [showStudentNewsDrawer, setShowStudentNewsDrawer] = useState(false);
   const [isSubmittingWork, setIsSubmittingWork] = useState(false);
   const [submissionStatus, setSubmissionStatus] = useState('');
   const [planFile, setPlanFile] = useState(null);
@@ -1095,7 +1126,10 @@ function App() {
   const lessonMathEnabled = lessonUsesMath(selectedSubject);
   const lessonEditorView = useLessonEditorView(`${role}/${activeSchoolYear}/${noteId}`, noteHtml, contentEditableRef);
   const lessonAnswers = useMemo(() => lessonAnswerState(noteHtml), [noteHtml]);
-  const studentNoteHtml = useMemo(() => studentLessonHtml(noteHtml), [noteHtml]);
+  const studentNoteHtml = useMemo(() => {
+    const html = studentLessonHtml(noteHtml);
+    return lessonMathEnabled ? normalizeMathHtml(html) : html;
+  }, [noteHtml, lessonMathEnabled]);
   const lessonLayout = useLessonLayout(noteHtml, {
     contextKey: `${role}/${teacherProfile?.teacherId || teacherProfile?.id || user?.uid || ''}/${noteId}`,
     savedMode: noteLayoutState?.noteId === noteId ? noteLayoutState.mode : 'auto',
@@ -1146,11 +1180,12 @@ function App() {
   }, [activeStudentProfile, currentStudent, currentSchoolYear]);
   useEffect(() => {
     if (!showStudentProfileModal || !activeStudentProfile) return;
+    const profileValues = { ...activeStudentProfile, ...additionalStudentProfileValues(activeStudentProfile) };
     setStudentProfileDraft(Object.fromEntries(studentProfileEditableFields.map(field => [
       field.key,
       field.type === 'select'
-        ? normalizeStudentResultRating(activeStudentPendingProfileChanges[field.key] ?? activeStudentProfile[field.key] ?? '')
-        : activeStudentPendingProfileChanges[field.key] ?? activeStudentProfile[field.key] ?? ''
+        ? normalizeStudentResultRating(activeStudentPendingProfileChanges[field.key] ?? profileValues[field.key] ?? '')
+        : activeStudentPendingProfileChanges[field.key] ?? profileValues[field.key] ?? ''
     ])));
     setStudentProfileImages({});
     setStudentProfileImageAppendModes({});
@@ -1230,11 +1265,23 @@ function App() {
   }, [currentSchoolYear]);
   const previousQuizId = selectedGrade && selectedSubject && selectedLesson && previousSchoolYear ? `${previousSchoolYear}_${quizCampusPrefix}g${selectedGrade}_${selectedSubject.replace(/\s/g, '')}_l${selectedLesson}` : null;
 
-  useEffect(() => { return () => { if (autoSaveTimeoutRef.current) clearTimeout(autoSaveTimeoutRef.current); if (notificationTimeoutRef.current) clearTimeout(notificationTimeoutRef.current); }; }, []);
+  const hasScheduledFutureQuiz = useMemo(
+    () => allQuizzes.some(q => !q.isPublished && Number(q.publishAt) > 0),
+    [allQuizzes]
+  );
+  useEffect(() => { return () => { if (autoSaveTimeoutRef.current) clearTimeout(autoSaveTimeoutRef.current); if (notificationTimeoutRef.current) clearTimeout(notificationTimeoutRef.current); if (submissionPickerTimerRef.current) clearTimeout(submissionPickerTimerRef.current); }; }, []);
   useEffect(() => {
-    const timer = setInterval(() => setNowMs(Date.now()), 10000);
-    return () => clearInterval(timer);
-  }, []);
+    const refreshNow = () => { if (document.visibilityState !== 'hidden') setNowMs(Date.now()); };
+    document.addEventListener('visibilitychange', refreshNow);
+    if (!hasScheduledFutureQuiz) return () => document.removeEventListener('visibilitychange', refreshNow);
+    const timer = setInterval(() => {
+      if (document.visibilityState !== 'hidden') setNowMs(Date.now());
+    }, 10000);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshNow);
+    };
+  }, [hasScheduledFutureQuiz]);
   useDefaultLearningGrade({ role, studentGrade: studentNavigationGrade, grades: navigationGrades, grade: selectedGrade,
     subject: selectedSubject, lesson: selectedLesson, setGrade: setSelectedGrade, setTextbookExpanded: setIsTextbookExpanded });
 
@@ -1290,8 +1337,15 @@ function App() {
       return undefined;
     }
     fetchStudentMailbox({ silent: true });
-    const timer = window.setInterval(() => fetchStudentMailbox({ silent: true }), 45000);
-    return () => window.clearInterval(timer);
+    const pollIfVisible = () => {
+      if (document.visibilityState !== 'hidden') fetchStudentMailbox({ silent: true });
+    };
+    const timer = window.setInterval(pollIfVisible, 45000);
+    document.addEventListener('visibilitychange', pollIfVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', pollIfVisible);
+    };
   }, [role, activeStudentProfile?.accessCode, fetchStudentMailbox]);
   const sendStudentMailboxMessage = async () => {
     if (!mailboxTitle.trim() || !mailboxBody.trim()) {
@@ -1496,7 +1550,7 @@ function App() {
     loginAbortRef.current = controller;
     setIsLoggingIn(true);
     try {
-      if (SCOPED_AUTH_ENABLED) {
+      if (SCOPED_AUTH_ENABLED && !CLOUD_CORE_ENABLED) {
         const response = await exchangeScopedIdentity({ kind: 'student', accessCode: code, password: credentials.password || passwordInput }, { signal: controller.signal, remember: rememberLogin });
         student = response.student;
       } else {
@@ -1506,12 +1560,15 @@ function App() {
         if (!Number.isSafeInteger(response.studentProfile?.accountVersion) || response.studentProfile.accountVersion < 0) throw new Error('Máy chủ chưa bật mật khẩu học sinh. Cần cập nhật máy chủ đăng nhập.');
 
         try {
+          if(CLOUD_CORE_ENABLED)student=await loadCoreStudent(response.studentSessionToken,{signal:controller.signal});
+          else {
           const matching = await getDocsFromServer(query(collection(db, 'artifacts', appId, 'public', 'data', 'students'), where('accessCode', '==', code)));
           const candidates = matching.docs.map(item => ({ ...item.data(), id: item.id })).filter(item => item.status !== 'dropped'
             && String(item.schoolYear || '') === String(response.studentProfile?.schoolYear || currentSchoolYear));
           if (candidates.length > 1) throw new Error('Có nhiều hồ sơ cùng mã. Liên hệ giáo viên để đối soát.');
           student = candidates[0];
           if (!student) throw new Error('Hồ sơ chưa đồng bộ. Liên hệ giáo viên.');
+          }
         } catch(error) {
           if(!PROFILE_INTAKE_ENABLED || !isFirestoreQuotaError(error))throw error;
           student=intakeStudentFromVerifiedSession(response.studentProfile,code);
@@ -1565,11 +1622,6 @@ function App() {
     const urls = String(sourceValue || '').split(/\s*,\s*|\n+/).map(item => item.trim()).filter(Boolean);
     const nextUrls = urls.filter((_, index) => index !== indexToRemove);
     setStudentProfileDocumentOverrides(prev => ({ ...prev, [key]: nextUrls.join('\n') }));
-  };
-
-  const applySubmissionFile = (file) => {
-    setSubmissionFile(file || null);
-    setSubmissionStatus('');
   };
 
   const handleStudentProfileImageChange = async (key, file) => {
@@ -1695,6 +1747,8 @@ function App() {
     setQuickMaterialResult(null);
     setQuickMaterialWarning('');
     setSubmissionFile(null);
+    setSubmissionPages([]);
+    setShowStudentNewsDrawer(false);
     setSubmissionStatus('');
     setIsSubmittingWork(false);
     setPlanFile(null);
@@ -2443,13 +2497,11 @@ function App() {
     setIsAdminTextbookExpanded(false);
     setViewingNews(null);
     if (mode === 'add') {
-      setMobileHomeTab('news');
       setEditingNews(null);
       setNewsTitle('');
       setShowAddNews(true);
       return;
     }
-    setMobileHomeTab('notifications');
     setShowAddNews(false);
   }, []);
 
@@ -2744,7 +2796,7 @@ function App() {
       if (!active) return;
       unsubNote = onSnapshot(doc(db, 'artifacts', appId, 'public', 'data', 'lesson_notes', noteId), docSnap => {
         applyLesson(docSnap.exists() ? docSnap.data() : {});
-      }, () => { if (active) { setIsLoadingNote(false); setNoteHtml('<p style="color: #f59e0b; font-weight: bold;">Đường truyền mạng yếu, hệ thống đang làm việc ở chế độ ngoại tuyến...</p>'); } });
+      }, () => { if (active) { setIsLoadingNote(false); setNoteReadError('Đường truyền mạng yếu, chưa tải được bài học. Kiểm tra mạng rồi thử lại.'); } });
     };
     if (role === 'student' && SUPABASE_LESSONS_ENABLED) {
       controller = new AbortController();
@@ -2922,8 +2974,18 @@ function App() {
     if (quizEditorRef.current.getAttribute('data-loaded-id') !== quizId) { syncQuizPartsFromContent(quizHtml || ''); quizEditorRef.current.setAttribute('data-loaded-id', quizId); setQuizAttachments(extractQuizAttachments(quizHtml || '')); }
   }, [role, quizHtml, quizId, isLoadingQuiz, showQuizEditor, showQuizComposeWorkspace, showQuizWorkWorkspace, extractQuizAttachments, syncQuizPartsFromContent]);
 
-  useEffect(() => { if (role !== 'teacher' && lessonMathEnabled) typesetMath(studentContentRef.current); }, [noteHtml, role, selectedGrade, selectedSubject, selectedLesson, lessonMathEnabled]);
-  useEffect(() => { if (role !== 'teacher') typesetMath(studentQuizContentRef.current); }, [quizHtml, quizData, studentQuizAnswers, studentQuizResult, role, selectedGrade, selectedSubject, selectedLesson]);
+  useEffect(() => {
+    if (role === 'teacher' || !lessonMathEnabled) return undefined;
+    const root = studentContentRef.current;
+    typesetMath(root);
+    if (!root) return undefined;
+    const onToggle = event => {
+      if (event.target?.tagName === 'DETAILS' && event.target.open) typesetMath(event.target);
+    };
+    root.addEventListener('toggle', onToggle, true);
+    return () => root.removeEventListener('toggle', onToggle, true);
+  }, [noteHtml, role, selectedGrade, selectedSubject, selectedLesson, lessonMathEnabled]);
+  useEffect(() => { if (role !== 'teacher') typesetMath(studentQuizContentRef.current); }, [quizHtml, quizData, studentQuizResult, role, selectedGrade, selectedSubject, selectedLesson]);
   useEffect(() => { if (role === 'teacher' && showHandwrittenSubmissions) typesetMath(essayPromptRef.current); }, [studentEssayText, role, showHandwrittenSubmissions]);
   useEffect(() => {
     setStudentQuizAnswers({});
@@ -2938,12 +3000,18 @@ function App() {
     setStudentQuizResult(null);
     setStudentQuizWarning('');
     setSubmissionFile(null);
+    setSubmissionPages([]);
+    setShowStudentNewsDrawer(false);
     setSubmissionStatus('');
   }, [role, activeStudentIdentityKey, activeStudentProfile?.fullName, currentStudent?.fullName]);
   useEffect(() => {
     autoSelfQuizSubmitKeyRef.current = '';
     autoEssayLockKeyRef.current = '';
+    if (submissionPickerTimerRef.current) clearTimeout(submissionPickerTimerRef.current);
+    submissionPickerTimerRef.current = null;
     submissionFilePickerActiveRef.current = false;
+    setSubmissionFile(null);
+    setSubmissionPages([]);
   }, [quizId]);
   useEffect(() => {
     if (!studentQuizDraftKey || role === 'teacher') return;
@@ -2966,26 +3034,29 @@ function App() {
     }
   }, [studentQuizDraftKey, role, studentQuizName, studentQuizAnswers, studentQuizResult, activeStudentProfile?.fullName, currentStudent?.fullName]);
   useEffect(() => {
-    if (!submissionFile) {
-      setSubmissionPreviewUrl('');
-      return undefined;
-    }
-    const url = URL.createObjectURL(submissionFile);
-    setSubmissionPreviewUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [submissionFile]);
-  useEffect(() => {
     const clearFilePickerFlag = () => {
-      window.setTimeout(() => {
+      if (submissionPickerTimerRef.current) clearTimeout(submissionPickerTimerRef.current);
+      submissionPickerTimerRef.current = window.setTimeout(() => {
+        submissionPickerTimerRef.current = null;
         submissionFilePickerActiveRef.current = false;
-      }, 1200);
+      }, 1500);
     };
     window.addEventListener('focus', clearFilePickerFlag);
     return () => window.removeEventListener('focus', clearFilePickerFlag);
   }, []);
   useEffect(() => {
+    if (role !== 'student' || typeof document === 'undefined') return undefined;
+    const closeStudentReadingMenu = event => {
+      document.querySelectorAll('details.student-reading-options[open]').forEach(menu => {
+        if (!menu.contains(event.target)) menu.removeAttribute('open');
+      });
+    };
+    document.addEventListener('pointerdown', closeStudentReadingMenu);
+    return () => document.removeEventListener('pointerdown', closeStudentReadingMenu);
+  }, [role]);
+  useEffect(() => {
     const hasQuizDraft = activeSelfQuiz && !studentQuizResult && (studentQuizName.trim() || Object.keys(studentQuizAnswers).length > 0);
-    const hasManualDraft = role === 'student' && (studentName.trim() || submissionFile);
+    const hasManualDraft = role === 'student' && (studentName.trim() || submissionFile || submissionPages.length > 0);
     const warnBeforeLeave = (event) => {
       const hasScoreDraft = hasQuickScoreDrafts() || [...retainedScorebooks.current.documents.values()].some(item => item.pendingSave || Object.keys(draftPatch(item.base, item.edits)).length);
       if (!hasQuizDraft && !hasManualDraft && !hasScoreDraft && !Object.keys(submissionGradeDrafts).length) return;
@@ -2994,7 +3065,7 @@ function App() {
     };
     window.addEventListener('beforeunload', warnBeforeLeave);
     return () => window.removeEventListener('beforeunload', warnBeforeLeave);
-  }, [activeSelfQuiz, studentQuizResult, studentQuizName, studentQuizAnswers, role, studentName, submissionFile, hasQuickScoreDrafts, submissionGradeDrafts]);
+  }, [activeSelfQuiz, studentQuizResult, studentQuizName, studentQuizAnswers, role, studentName, submissionFile, submissionPages.length, hasQuickScoreDrafts, submissionGradeDrafts]);
   useEffect(() => { if (showAiModal && aiResponse) typesetMath(aiResponseContentRef.current); }, [showAiModal, aiResponse]);
   useEffect(() => {
     const reportMathError = event => showNotification(event.detail, 'error');
@@ -3025,12 +3096,56 @@ function App() {
     setAdminSchoolYear(schoolYearOptions[nextIndex] || adminSelectedSchoolYear);
   };
 
+  const applyGlobalSettingLocalState = (key, value) => {
+    if (key === 'isStudentCodeEnabled') setIsStudentCodeEnabled(value);
+    if (key === 'schoolYear') setCurrentSchoolYear(value);
+    if (key === 'principalName') setPrincipalName(value);
+    if (key === 'pcResponsibleName') setPcResponsibleName(value);
+    if (key === 'pcResponsibleByYear') setPcResponsibleByYear(value && typeof value === 'object' ? value : {});
+    if (key === 'extraSchoolYears') setExtraSchoolYears(Array.isArray(value) ? value : []);
+    if (key === 'inputYearLocks') setInputYearLocks(value && typeof value === 'object' ? value : {});
+    if (key === 'transcriptFirstSchoolYear') setTranscriptFirstSchoolYear(value);
+    if (key === 'transcriptStartDates') setTranscriptStartDates(value && typeof value === 'object' ? value : {});
+    if (key === 'transcriptEndDates') setTranscriptEndDates(value && typeof value === 'object' ? value : {});
+    if (key === 'transcriptGrade9EndDates') setTranscriptGrade9EndDates(value && typeof value === 'object' ? value : {});
+    if (key === 'transcriptStartSigners') setTranscriptStartSigners(value && typeof value === 'object' ? value : {});
+    if (key === 'transcriptEndSigners') setTranscriptEndSigners(value && typeof value === 'object' ? value : {});
+    if (key === 'nanTeachers') setNanTeachers(Array.isArray(value) ? value : []);
+    if (key === 'tqkTeachers') setTqkTeachers(Array.isArray(value) ? value : []);
+    if (key === 'thdTeachers') setThdTeachers(Array.isArray(value) ? value : []);
+    if (key === 'thdSubjects') setThdSubjects(Array.isArray(value) ? value : []);
+    if (key === 'thdClasses') setThdClasses(value && typeof value === 'object' ? value : {});
+    if (key === 'schoolClassesByYear') setSchoolClassesByYear(value && typeof value === 'object' ? value : {});
+    if (key === 'textbookFolders') setTextbookFolders({ ...TEXTBOOK_FOLDERS, ...value });
+    if (key === 'classTeacherAssignments') setClassTeacherAssignments(value && typeof value === 'object' ? value : {});
+  };
+
+  const updateGlobalSettingsBatch = async (patchObj = {}) => {
+    if (!user) throw new Error('Phiên đăng nhập đã hết hạn. Bản nháp chưa được lưu.');
+    const keys = Object.keys(patchObj || {}).filter(key => key !== 'adminPass');
+    if (!keys.length) return;
+    const cleanPatch = Object.fromEntries(keys.map(key => [key, patchObj[key]]));
+    try {
+      await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'global'), cleanPatch, { mergeFields: keys });
+      for (const key of keys) applyGlobalSettingLocalState(key, cleanPatch[key]);
+      for (const key of ['inputYearLocks', 'schoolYear', 'isStudentCodeEnabled']) {
+        if (Object.hasOwn(cleanPatch, key)) {
+          postAppsScript({ action: 'writeAuditLog', auditAction: 'doi_thiet_lap_quan_trong', actor: user?.uid || 'Admin', details: { key, after: cleanPatch[key] } }).catch(() => undefined);
+        }
+      }
+    } catch (e) {
+      console.error('Không lưu được lô thiết lập:', e);
+      showNotification(`Chưa lưu được thiết lập: ${e?.message || 'lỗi không xác định'}`, 'error');
+      throw e;
+    }
+  };
+
   const updateGlobalSetting = async (key, value, options = {}) => {
     if (!user) throw new Error('Phiên đăng nhập đã hết hạn. Bản nháp chưa được lưu.');
     if (key === 'isAdminPassEnabled') {
       if (!user) return;
       try {
-        await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'global'), { isAdminPassEnabled: true }, { merge: true });
+        await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'global'), { isAdminPassEnabled: true }, { mergeFields: ['isAdminPassEnabled'] });
         showNotification('Đã khóa mật khẩu admin.');
       } catch {
         showNotification('Chưa lưu được thiết lập.', 'error');
@@ -3058,29 +3173,9 @@ function App() {
           throw error;
         }
       } else {
-        await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'global'), { [key]: value }, { merge: true });
+        await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'global'), { [key]: value }, { mergeFields: [key] });
       }
-      if (key === 'isStudentCodeEnabled') setIsStudentCodeEnabled(value);
-      if (key === 'schoolYear') setCurrentSchoolYear(value);
-      if (key === 'principalName') setPrincipalName(value);
-      if (key === 'pcResponsibleName') setPcResponsibleName(value);
-      if (key === 'pcResponsibleByYear') setPcResponsibleByYear(value && typeof value === 'object' ? value : {});
-      if (key === 'extraSchoolYears') setExtraSchoolYears(Array.isArray(value) ? value : []);
-      if (key === 'inputYearLocks') setInputYearLocks(value && typeof value === 'object' ? value : {});
-      if (key === 'transcriptFirstSchoolYear') setTranscriptFirstSchoolYear(value);
-      if (key === 'transcriptStartDates') setTranscriptStartDates(value && typeof value === 'object' ? value : {});
-      if (key === 'transcriptEndDates') setTranscriptEndDates(value && typeof value === 'object' ? value : {});
-      if (key === 'transcriptGrade9EndDates') setTranscriptGrade9EndDates(value && typeof value === 'object' ? value : {});
-      if (key === 'transcriptStartSigners') setTranscriptStartSigners(value && typeof value === 'object' ? value : {});
-      if (key === 'transcriptEndSigners') setTranscriptEndSigners(value && typeof value === 'object' ? value : {});
-      if (key === 'nanTeachers') setNanTeachers(Array.isArray(value) ? value : []);
-      if (key === 'tqkTeachers') setTqkTeachers(Array.isArray(value) ? value : []);
-      if (key === 'thdTeachers') setThdTeachers(Array.isArray(value) ? value : []);
-      if (key === 'thdSubjects') setThdSubjects(Array.isArray(value) ? value : []);
-      if (key === 'thdClasses') setThdClasses(value && typeof value === 'object' ? value : {});
-      if (key === 'schoolClassesByYear') setSchoolClassesByYear(value && typeof value === 'object' ? value : {});
-      if (key === 'textbookFolders') setTextbookFolders({ ...TEXTBOOK_FOLDERS, ...value });
-      if (key === 'classTeacherAssignments') setClassTeacherAssignments(value && typeof value === 'object' ? value : {});
+      applyGlobalSettingLocalState(key, value);
       if (['inputYearLocks', 'schoolYear', 'isStudentCodeEnabled'].includes(key)) {
         postAppsScript({ action: 'writeAuditLog', auditAction: 'doi_thiet_lap_quan_trong', actor: user?.uid || 'Admin', details: { key, after: value } }).catch(() => undefined);
       }
@@ -4271,7 +4366,7 @@ ${answerText || '(Chua co dap an, hay tu tao dap an dung va bieu diem)'}`;
 </head>
 <body>
   <div class="cover">
-    <div class="school">THCS Nguyễn An Ninh - Kho học liệu số</div>
+    <div class="school">THCS Nguyễn An Ninh - TTHTCĐ phường Trung Mỹ Tây</div>
     <h1>Đề kiểm tra ${escapeHtml(selectedSubject)} khối ${escapeHtml(selectedGrade)}</h1>
   </div>
   <div class="meta">
@@ -4361,17 +4456,22 @@ ${answerText || '(Chua co dap an, hay tu tao dap an dung va bieu diem)'}`;
       setTimeout(() => { if (quizContextRef.current === savedContext) setQuizSaveSuccess(false); }, 3000);
       showNotification(`${savedContent ? 'Đã lưu đề' : 'Đã xóa nội dung đề'} ${selectedSubject} · Khối ${selectedGrade} · ${getWeekDisplayName(selectedLesson)} · ${activeSchoolYear}.`);
       if (String(savedContent || '').trim()) {
-        const quizDoc = await uploadQuizDocSnapshot(savedContent, publishNowValue, publishAtMs);
-        if (!quizRequestScopeRef.current.isCurrent(request)) return { ok: true };
-        if (quizDoc?.url || quizDoc?.fileId) {
-          const archivePatch = {
-            quizDocUrl: quizDoc.url || '',
-            quizDocFileId: quizDoc.fileId || '',
-            quizDocName: quizDoc.filename || '',
-            quizDocUpdatedAt: Date.now()
-          };
-          if (SERVER_QUIZ_ENABLED) await requestServerQuiz('archive', { quizId, expectedVersion: savedServerQuiz.quiz.serverVersion, ...archivePatch });
-          else await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'lesson_quizzes', quizId), archivePatch);
+        try {
+          const quizDoc = await uploadQuizDocSnapshot(savedContent, publishNowValue, publishAtMs);
+          if (!quizRequestScopeRef.current.isCurrent(request)) return { ok: true };
+          if (quizDoc?.url || quizDoc?.fileId) {
+            const archivePatch = {
+              quizDocUrl: quizDoc.url || '',
+              quizDocFileId: quizDoc.fileId || '',
+              quizDocName: quizDoc.filename || '',
+              quizDocUpdatedAt: Date.now()
+            };
+            if (SERVER_QUIZ_ENABLED) await requestServerQuiz('archive', { quizId, expectedVersion: savedServerQuiz.quiz.serverVersion, ...archivePatch });
+            else await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'lesson_quizzes', quizId), archivePatch);
+          }
+        } catch (archiveErr) {
+          console.warn('Chưa lưu liên kết Google Doc vào đề:', archiveErr);
+          if (quizRequestScopeRef.current.isCurrent(request)) showNotification('Đã lưu đề; chưa cập nhật được liên kết Google Doc lưu trữ.', 'info');
         }
       }
       return { ok: true };
@@ -4735,30 +4835,40 @@ YEU CAU:
   const removeFileFromLesson = (lessonNum, fileIndex) => { setLessonFilesMap(prev => { const newFiles = [...prev[lessonNum]]; newFiles.splice(fileIndex, 1); if (newFiles.length === 0) { const rest = { ...prev }; delete rest[lessonNum]; return rest; } return { ...prev, [lessonNum]: newFiles }; }); };
 
   const handleGlobalUpload = async (e) => {
-    e.preventDefault(); if (!user) return;
-    if (uploadTab === 'manual') {
-      if (manualFiles.length === 0) { showNotification("Vui lòng chọn ít nhất 1 file!", "error"); return; } setIsSubmitting(true); setUploadProgress({ current: 0, total: manualFiles.length });
-      if (!teacherCanUseScope(selectedGrade, selectedSubject)) { setIsSubmitting(false); showNotification('Tài khoản chưa được phân công khối/môn này.', 'error'); return; }
-      for (let i = 0; i < manualFiles.length; i++) {
-        const file = manualFiles[i]; setUploadProgress(prev => ({ ...prev, current: i + 1 })); if (file.size > 30 * 1024 * 1024) continue;
-        try { const base64Data = await readFileBase64(file); const payload = { filename: `[${currentContentSchoolCode}]_[K${selectedGrade}_${selectedSubject}]_${file.name}`, mimeType: file.type, base64: base64Data, folderId: MASTER_DRIVE_FOLDER_ID, schoolCode: currentContentSchoolCode, grade: String(selectedGrade), subject: String(selectedSubject) }; await postAppsScript(payload); } catch { /* intentionally ignored */ }
-      } setIsSubmitting(false); setManualFiles([]); setShowBulkUpload(false); fetchDriveData(); showNotification("Đã up toàn bộ file lên Kho Chung Drive thành công!");
-    } else if (uploadTab === 'bylesson') {
-      if (!teacherCanUseScope(selectedGrade, selectedSubject)) { showNotification('Tài khoản chưa được phân công khối/môn này.', 'error'); return; }
-      let tasks = []; Object.keys(lessonFilesMap).forEach(lesson => { lessonFilesMap[lesson].forEach(file => tasks.push({ lesson: String(lesson), file })); });
-      if (tasks.length === 0) { showNotification("Vui lòng chọn file cho ít nhất 1 tuần!", "error"); return; } setIsSubmitting(true); setUploadProgress({ current: 0, total: tasks.length });
-      for (let i = 0; i < tasks.length; i++) {
-        const { lesson, file } = tasks[i]; setUploadProgress(prev => ({ ...prev, current: i + 1 })); if (file.size > 30 * 1024 * 1024) continue;
-        try {
-          const base64Data = await readFileBase64(file);
-          const res = await postAppsScript({ filename: `[${currentContentSchoolCode}]_[K${selectedGrade}_${selectedSubject}_B${lesson}]_${file.name}`, mimeType: file.type, base64: base64Data, folderId: MASTER_DRIVE_FOLDER_ID, schoolCode: currentContentSchoolCode, grade: String(selectedGrade), subject: String(selectedSubject) });
-          if (res.status === 'success') { let fType = 'link'; const mime = file.type.toLowerCase(); if (mime.includes('pdf')) fType = 'pdf'; else if (mime.includes('presentation') || file.name.includes('.ppt')) fType = 'ppt'; else if (mime.includes('image')) fType = 'image'; const savedTitle = getDriveDisplayName(res.filename || file.name).replace(/\.[^/.]+$/, ""); await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'materials'), { studentSafe: true, schoolYear: activeSchoolYear, schoolCode: currentContentSchoolCode, grade: String(selectedGrade), subject: String(selectedSubject), lesson: String(lesson), title: savedTitle, url: res.url, driveFileId: res.fileId, type: fType, createdAt: Date.now(), authorId: user.uid }); }
-        } catch { /* intentionally ignored */ }
-      } setIsSubmitting(false); setLessonFilesMap({}); setShowBulkUpload(false); fetchDriveData(); showNotification("Đã up và TỰ ĐỘNG GHIM tất cả file thành công!");
+    e.preventDefault();
+    if (!user || isSubmitting || materialUploadBusyRef.current) return;
+    if (!teacherCanUseScope(selectedGrade, selectedSubject)) { showNotification('Tài khoản chưa được phân công khối/môn này.', 'error'); return; }
+    if (uploadTab !== 'manual' && !canWriteCurrentSchoolYear) { showNotification('Năm học đang khóa nhập liệu. Chưa ghim học liệu.', 'error'); return; }
+    if (uploadTab === 'manual' || uploadTab === 'bylesson') {
+      const pinToLesson = uploadTab === 'bylesson';
+      const tasks = pinToLesson ? Object.entries(lessonFilesMap).flatMap(([lesson, files]) => files.map(file => ({lesson, file}))) : manualFiles.map(file => ({file}));
+      if (!tasks.length) { showNotification('Vui lòng chọn ít nhất một tệp.', 'error'); return; }
+      const scope = { schoolCode: currentContentSchoolCode, grade: String(selectedGrade), subject: String(selectedSubject), schoolYear: activeSchoolYear, authorId: user.uid };
+      tasks.forEach(task => { task.key = JSON.stringify([scope, task.lesson || '', pinToLesson]); });
+      materialUploadBusyRef.current = true; setIsSubmitting(true); setUploadProgress({current: 0, total: tasks.length});
+      try {
+        const result = await uploadMaterialBatch(tasks, {
+          receipts: materialUploadReceiptsRef.current, onProgress: setUploadProgress,
+          upload: async ({file, lesson}) => postAppsScript({ filename: `[${scope.schoolCode}]_[K${scope.grade}_${scope.subject}${pinToLesson ? '_B' + lesson : ''}]_${file.name}`, mimeType: file.type, base64: await readFileBase64(file), folderId: MASTER_DRIVE_FOLDER_ID, schoolCode: scope.schoolCode, grade: scope.grade, subject: scope.subject }),
+          pin: pinToLesson ? async ({file, lesson}, receipt) => {
+            const mime = (file.type || '').toLowerCase();
+            const type = mime.includes('pdf') ? 'pdf' : mime.includes('presentation') || /\.pptx?$/i.test(file.name) ? 'ppt' : mime.includes('image') ? 'image' : 'link';
+            await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'materials'), { ...scope, studentSafe: true, lesson: String(lesson), title: getDriveDisplayName(receipt.filename || file.name).replace(/\.[^/.]+$/, ''), url: receipt.url, driveFileId: receipt.fileId, type, createdAt: Date.now() });
+          } : undefined
+        });
+        if (pinToLesson) {
+          const remaining = {};
+          result.failed.forEach(({task}) => { (remaining[task.lesson] ||= []).push(task.file); });
+          setLessonFilesMap(remaining);
+        } else setManualFiles(result.failed.map(({task}) => task.file));
+        if (result.succeeded.length) void fetchDriveData();
+        if (result.failed.length) showNotification(`Đã lưu ${result.succeeded.length}/${tasks.length} tệp. Giữ lại ${result.failed.length} tệp chưa xong để thử lại: ${result.failed.slice(0, 3).map(({task, error}) => task.file.name + ': ' + error.message).join('; ')}`, 'error');
+        else { setShowBulkUpload(false); showNotification(`Đã lưu ${tasks.length} tệp${pinToLesson ? ' và ghim vào tuần đã chọn' : ' lên Drive'}.`); }
+      } finally { materialUploadBusyRef.current = false; setIsSubmitting(false); }
     } else if (uploadTab === 'link') {
       if (!linkData.url) { showNotification("Vui lòng nhập đường dẫn link!", "error"); return; } setIsSubmitting(true);
       if (!teacherCanUseScope(selectedGrade, selectedSubject)) { showNotification('Tài khoản chưa được phân công khối/môn này.', 'error'); setIsSubmitting(false); return; }
-      try { const linkTitle = linkData.title.trim() || getDefaultLinkTitle(linkData.url); await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'materials'), { studentSafe: true, schoolYear: activeSchoolYear, schoolCode: currentContentSchoolCode, grade: String(selectedGrade), subject: String(selectedSubject), lesson: String(linkData.lesson), title: linkTitle, url: linkData.url, type: linkData.type, createdAt: Date.now(), authorId: user.uid }); showNotification(`Đã ghim link thành công vào Tuần ${linkData.lesson}!`); setLinkData({ title: '', url: '', lesson: linkData.lesson, type: 'pdf' }); setShowBulkUpload(false); } catch { /* intentionally ignored */ } finally { setIsSubmitting(false); }
+      try { const linkTitle = linkData.title.trim() || getDefaultLinkTitle(linkData.url); await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'materials'), { studentSafe: true, schoolYear: activeSchoolYear, schoolCode: currentContentSchoolCode, grade: String(selectedGrade), subject: String(selectedSubject), lesson: String(linkData.lesson), title: linkTitle, url: linkData.url, type: linkData.type, createdAt: Date.now(), authorId: user.uid }); showNotification(`Đã ghim link thành công vào Tuần ${linkData.lesson}!`); setLinkData({ title: '', url: '', lesson: linkData.lesson, type: 'pdf' }); setShowBulkUpload(false); } catch (error) { showNotification(error.message || 'Chưa ghim được liên kết. Nội dung vẫn được giữ để thử lại.', 'error'); } finally { setIsSubmitting(false); }
     }
   };
 
@@ -5367,7 +5477,9 @@ ${lessonBlocks}`;
     const { id, ...expected } = submission;
     const schoolCode = normalizeSchoolCode(submission.schoolCode || currentContentSchoolCode) || DEFAULT_SCHOOL_CODE;
     const grade = String(submission.grade || selectedGrade);
-    const target = submission.scoreTarget || allQuizzes.find(q => q.id === submission.quizId && q.schoolCode === schoolCode && String(q.lesson) === String(submission.lesson) && q.subject === submission.subject)?.scoreTarget;
+    const target = SERVER_QUIZ_ENABLED
+      ? submission.scoreTarget
+      : (submission.scoreTarget || allQuizzes.find(q => q.id === submission.quizId && q.schoolCode === schoolCode && String(q.lesson) === String(submission.lesson) && q.subject === submission.subject)?.scoreTarget);
     const student = getScorebookStudentsForGrade(grade, schoolCode).find(item => recordBelongsToStudent(submission, item));
     const scorebook = target?.semester && target.pageIndex !== undefined && target.scoreIndex !== undefined && student ? {
       documentId: getScorebookDocIdForGrade(grade, schoolCode),
@@ -5378,7 +5490,7 @@ ${lessonBlocks}`;
     try {
       if(qualitative && !review.teacherAssessment)throw new Error('Chọn mức nhận xét trước khi lưu.');
       const unchanged = submission.status === 'teacher_reviewed' && Object.entries(review).every(([key, value]) => key === 'teacherAnnotations' ? sameEssayAnnotations(value, submission[key], submission) : value === (key === 'teacherComment' ? studentEssayComment(submission[key]) : essayReviewNumberText(submission[key])));
-      const result = unchanged ? { status: submission.scoreSync?.status || 'noTarget' } : await reviewHandwrittenSubmission({ id, expected, review, scorebook, context: {
+      const result = unchanged ? { status: submission.scoreSync?.status || 'noTarget', reviewedAt: submission.reviewedAt } : await reviewHandwrittenSubmission({ id, expected, review, scorebook, context: {
         grade, schoolCode, schoolYear: activeSchoolYear, subject: submission.subject || selectedSubject,
         lesson: submission.lesson || selectedLesson, authorId: user.uid
       } });
@@ -5389,9 +5501,9 @@ ${lessonBlocks}`;
         const next = { ...current }; delete next[id]; return next;
       });
       if (send) {
-        const saved = (await getDoc(doc(db, 'artifacts', appId, 'public', 'data', 'handwritten_submissions', id))).data();
+        const reviewedAt = result?.reviewedAt ?? (await getDoc(doc(db, 'artifacts', appId, 'public', 'data', 'handwritten_submissions', id))).data()?.reviewedAt;
         if (!quizRequestScopeRef.current.isCurrent(request)) return;
-        await requestEssayWork('send', { id, reviewedAt: saved.reviewedAt });
+        await requestEssayWork('send', { id, reviewedAt });
         showNotification('Đã gửi bài chấm vào hộp thư học sinh.');
         return;
       }
@@ -5472,28 +5584,54 @@ ${lessonBlocks}`;
   const markSubmissionFilePickerActive = () => {
     if (studentEssaySubmitted) return;
     submissionFilePickerActiveRef.current = true;
-    window.setTimeout(() => {
+    if (submissionPickerTimerRef.current) window.clearTimeout(submissionPickerTimerRef.current);
+    submissionPickerTimerRef.current = window.setTimeout(() => {
       submissionFilePickerActiveRef.current = false;
-    }, 120000);
+      submissionPickerTimerRef.current = null;
+    }, 180000);
   };
 
   const finishSubmissionFilePicker = () => {
-    window.setTimeout(() => {
+    if (submissionPickerTimerRef.current) window.clearTimeout(submissionPickerTimerRef.current);
+    submissionPickerTimerRef.current = window.setTimeout(() => {
       submissionFilePickerActiveRef.current = false;
-    }, 1200);
+      submissionPickerTimerRef.current = null;
+    }, 1500);
   };
 
-  const handleSelectSubmissionFile = async (file) => {
+  const handleAddSubmissionFiles = (fileList) => {
     finishSubmissionFilePicker();
-    if (!file) {
-      applySubmissionFile(null);
-      return;
-    }
-    applySubmissionFile(file);
+    if (!fileList || !fileList.length) return;
+    const merged = mergeEssayUploadPages(submissionPages, fileList);
+    setSubmissionPages(merged.pages);
+    setSubmissionFile(merged.pages[0]?.file || null);
+    setSubmissionStatus(merged.error || merged.notice || '');
+  };
+
+  const handleMoveSubmissionPage = (index, direction) => {
+    setSubmissionPages(prev => {
+      const next = reorderEssayUploadPage(prev, index, direction);
+      setSubmissionFile(next[0]?.file || null);
+      return next;
+    });
+  };
+
+  const handleRotateSubmissionPage = (id) => {
+    setSubmissionPages(prev => rotateEssayUploadPage(prev, id, 1));
+  };
+
+  const handleRemoveSubmissionPage = (id) => {
+    setSubmissionPages(prev => {
+      const next = prev.filter(item => item.id !== id);
+      setSubmissionFile(next[0]?.file || null);
+      return next;
+    });
+    setSubmissionStatus('');
   };
 
   const clearSubmissionFile = () => {
     setSubmissionFile(null);
+    setSubmissionPages([]);
     setSubmissionStatus('');
   };
 
@@ -5503,23 +5641,20 @@ ${lessonBlocks}`;
       return;
     }
     if (!canWriteCurrentSchoolYear) {
-      setSubmissionStatus(`Nam hoc ${currentSchoolYear} dang khoa nhap lieu. Em bao giao vien/admin mo khoa neu can nop bai.`);
+      setSubmissionStatus(`Năm học ${currentSchoolYear} đang khóa nhập liệu. Em báo giáo viên/admin mở khóa nếu cần nộp bài.`);
       return;
     }
     if (!studentName.trim()) {
-      setSubmissionStatus('Chua nhap ho ten. Em nhap ho ten roi nop lai nhe.');
+      setSubmissionStatus('Chưa nhập họ tên. Em nhập họ tên rồi nộp lại nhé.');
       studentSubmitNameRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       setTimeout(() => studentSubmitNameRef.current?.focus(), 250);
       return;
     }
-    if (!submissionFile) {
-      setSubmissionStatus('Chua chon tep bai lam.');
+    if (!submissionPages.length && !submissionFile) {
+      setSubmissionStatus('Chưa chọn ảnh hoặc tệp bài làm.');
       studentSubmitSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
-    let mimeType;
-    try { mimeType = studentUploadMime(submissionFile); }
-    catch (error) { setSubmissionStatus(error.message); return; }
 
     const matchingManualSubmissions = currentHandwrittenSubmissions
       .filter(submission => recordBelongsToStudent(submission, activeStudentProfile || currentStudent || {}))
@@ -5537,11 +5672,21 @@ ${lessonBlocks}`;
     setIsSubmittingWork(true);
     setSubmissionStatus('');
     try {
-    const cleanName = studentName.trim();
-    const base64 = await readFileBase64(submissionFile);
+    const uploadFile = submissionPages.length
+      ? await prepareStudentSubmissionFile(submissionPages, {
+        onProgress: message => {
+          if (quizRequestScopeRef.current.isCurrent(request)) setSubmissionStatus(message);
+        }
+      })
+      : submissionFile;
     if (!quizRequestScopeRef.current.isCurrent(request)) return;
+    const mimeType = studentUploadMime(uploadFile);
+    const cleanName = studentName.trim();
+    const base64 = await readFileBase64(uploadFile);
+    if (!quizRequestScopeRef.current.isCurrent(request)) return;
+    setSubmissionStatus('Đang tải bài làm lên máy chủ…');
     const payload = {
-      filename: `[${currentContentSchoolCode}]_[${currentSchoolYear}]_[K${selectedGrade}]_[${selectedSubject}]_[B${selectedLesson}]_${cleanName}_${submissionFile.name}`,
+      filename: `[${currentContentSchoolCode}]_[${currentSchoolYear}]_[K${selectedGrade}]_[${selectedSubject}]_[B${selectedLesson}]_${cleanName}_${uploadFile.name}`,
       mimeType,
       base64,
       folderId: STUDENT_SUBMISSION_FOLDER_ID
@@ -5560,12 +5705,13 @@ ${lessonBlocks}`;
         studentId: activeStudentProfile?.id || currentStudent?.id || '',
         studentAccessCode: activeStudentProfile?.accessCode || currentStudent?.accessCode || '',
         studentName: cleanName,
-        fileName: res.filename || submissionFile.name,
+        fileName: res.filename || uploadFile.name,
         fileUrl: res.url || '',
         fileId: res.fileId || '',
         uploadReceipt: res.uploadReceipt || '',
         mimeType,
-        fileSize: submissionFile.size || 0,
+        fileSize: uploadFile.size || 0,
+        pageCount: submissionPages.length || 1,
         status: 'queued',
         aiStatus: 'queued',
         aiQueueState:'unregistered',
@@ -5578,7 +5724,7 @@ ${lessonBlocks}`;
       const queueRequest=requestEssayWork('queue', { id: submissionRef.id, uploadReceipt: res.uploadReceipt,fileId:submissionPayload.fileId,submittedAt:submissionPayload.submittedAt });
       if(quizRequestScopeRef.current.isCurrent(request)){
         setSubmissionStatus('Bài đã lưu. Máy chủ đang nhận bài để tự chấm; em không cần chờ kết quả.');
-        setSubmissionFile(null);setStudentName(activeStudentProfile?.fullName || '');
+        setSubmissionFile(null);setSubmissionPages([]);setStudentName(activeStudentProfile?.fullName || '');
       }
       try{
         const queued=await queueRequest;
@@ -5793,7 +5939,7 @@ ${lessonBlocks}`;
     const stopLayout = observeReviewAnswerLayout(root);
     typesetMath(root);
     return stopLayout;
-  }, [viewingMaterial?.id, viewingMaterial?.type, viewingQuickQuizQuestions, quickMaterialAnswers, quickMaterialResult, role]);
+  }, [viewingMaterial?.id, viewingMaterial?.type, viewingQuickQuizQuestions, quickMaterialResult, role]);
   useEffect(() => {
     if (viewingMaterial?.type !== 'quick_quiz') return;
     setQuickMaterialAnswers({});
@@ -6106,9 +6252,10 @@ ${lessonBlocks}`;
       }
     });
   };
+  const allStudentsById = useMemo(() => new Map(allStudents.map(student => [student.id, student])), [allStudents]);
   const resetQuizAttemptsForCurrentLesson = () => confirmQuizReset(currentQuizResults, currentHandwrittenSubmissions, 'học sinh bài này');
   const resetQuizAttemptsForStudent = (studentKey, label = '') => {
-    const matches = record => studentWorkKey(record) === String(studentKey || '');
+    const matches = record => studentWorkKey(record, allStudentsById) === String(studentKey || '');
     confirmQuizReset(currentQuizResults.filter(matches), currentHandwrittenSubmissions.filter(matches), label || 'học sinh này');
   };
 
@@ -6238,6 +6385,34 @@ ${lessonBlocks}`;
   const scheduledQuizPending = !!quizHtml && !currentQuizVisibleForStudents && !!quizPublishAtMs && quizPublishAtMs > nowMs;
   const studentCurrentQuizVisible = currentQuizVisibleForStudents && studentCanAccessCurrentGradeQuiz;
   const studentScheduledQuizPending = scheduledQuizPending && studentCanAccessCurrentGradeQuiz;
+  const studentNeedsExamWakeLock = Boolean(
+    role === 'student'
+    && studentCurrentQuizVisible
+    && quizId
+    && canWriteCurrentSchoolYear
+    && !activeStudentIsReadOnly
+    && ((activeSelfQuiz && !studentSelfQuizSubmitted) || (studentEssayText && !studentEssaySubmitted))
+  );
+  useEffect(() => {
+    if (!studentNeedsExamWakeLock || typeof navigator === 'undefined' || !navigator.wakeLock?.request) return undefined;
+    let active = true;
+    let sentinel = null;
+    const acquire = () => {
+      if (!active || document.visibilityState === 'hidden') return;
+      navigator.wakeLock.request('screen').then(lock => {
+        if (!active) { lock.release?.().catch(() => {}); return; }
+        sentinel = lock;
+      }).catch(() => {});
+    };
+    acquire();
+    const onVisible = () => { if (document.visibilityState === 'visible' && !sentinel) acquire(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', onVisible);
+      sentinel?.release?.().catch(() => {});
+    };
+  }, [studentNeedsExamWakeLock]);
   useEffect(() => {
     if (role === 'student' && studentCurrentQuizVisible) setShowStudentQuizPanel(true);
   }, [role, quizId, studentCurrentQuizVisible]);
@@ -6487,7 +6662,6 @@ ${lessonBlocks}`;
         && (normalizeSchoolCode(item.schoolCode) || DEFAULT_SCHOOL_CODE) === effectiveSchoolCode
     ));
   }, [newsList, isAdmin, role, activeStudentProfile, currentStudent]);
-  const pinnedNewsFeed = useMemo(() => displayNewsList.filter(n => n.isPinned).sort((a, b) => getNewsCreatedTime(b) - getNewsCreatedTime(a)).map(n => ({ ...n, isAuto: false, timestamp: n.createdAt })), [displayNewsList]);
   const combinedFeedSorted = useMemo(() => buildLearningTicker({
     records: learningUpdates.items, notes: allNotes, quizzes: allQuizzes, materials: allMaterials,
     schoolYear: currentSchoolYear, schoolCode: currentContentSchoolCode,
@@ -6586,14 +6760,18 @@ ${lessonBlocks}`;
       localStorage.setItem(mailboxAutoReadStorageKey, JSON.stringify(next));
       return next;
     });
+  }, [markManualMailboxMessageRead, mailboxAutoReadStorageKey]);
+  const navigateToMailboxMessageTarget = useCallback((message) => {
+    if (!message) return;
+    openStudentMailboxMessage(message);
     if (message.targetGrade && message.targetSubject && message.targetLesson) {
       setSelectedGrade(String(message.targetGrade));
       setSelectedSubject(String(message.targetSubject));
       setSelectedLesson(String(message.targetLesson));
     }
-  }, [markManualMailboxMessageRead, mailboxAutoReadStorageKey]);
+    setShowStudentMailbox(false);
+  }, [openStudentMailboxMessage]);
   const homepageNewsList = useMemo(() => [...displayNewsList].sort(sortNewsForDisplay), [displayNewsList]);
-  const featuredHomepageNews = homepageNewsList[0] || null;
   const homepageSliderNews = homepageNewsList.slice(0, 5);
   const mobileHomepageNews = homepageNewsList.slice(0, 6);
   const homepageNewsSlideKeyframes = useMemo(() => {
@@ -6643,7 +6821,6 @@ ${lessonBlocks}`;
     }
     return value;
   }, []);
-  const getNewsPlainText = useCallback((html = '') => createNewsPreview(window, html).summary, []);
   const openHomepageFeedItem = useCallback((item) => {
     if (!item) return;
     if (item.isAuto) {
@@ -6761,7 +6938,7 @@ ${lessonBlocks}`;
     backgroundSize: 'cover',
     backgroundPosition: 'center 62%',
     backgroundRepeat: 'no-repeat',
-    backgroundAttachment: 'fixed'
+    backgroundAttachment: narrowScreen ? 'scroll' : 'fixed'
   };
   const focusBackgroundStyle = {
     backgroundColor: '#e8f0f5',
@@ -6769,7 +6946,7 @@ ${lessonBlocks}`;
     backgroundSize: 'cover',
     backgroundPosition: 'center top',
     backgroundRepeat: 'no-repeat',
-    backgroundAttachment: 'fixed'
+    backgroundAttachment: narrowScreen ? 'scroll' : 'fixed'
   };
   const hideMainHeaderForWorkspace = !!(
     (showLearningResultsWorkspace && quickScoreLockedContext) ||
@@ -6786,6 +6963,21 @@ ${lessonBlocks}`;
   );
 
   const MainBackground = () => null;
+  const newsViewerDialog = viewingNews ? (
+    <Suspense fallback={<div className="fixed inset-0 z-[210] flex items-center justify-center bg-white text-sm font-black text-blue-700">Đang mở bản tin...</div>}>
+      <NewsViewerModal
+        news={viewingNews}
+        isAdmin={isAdmin}
+        isAdmissionNews={isAdmissionNewsItem(viewingNews)}
+        admissionSchoolYear={admissionSchoolYear}
+        onEdit={handleEditNews}
+        onClose={() => setViewingNews(null)}
+        onOpenAdmission={() => setShowAdmissionForm(true)}
+        onContentError={handleRichContentImageError}
+      />
+    </Suspense>
+  ) : null;
+
   const conversationDialog = showConversations && (role === 'student' || isAdmin && role === 'admin' && adminAccessScope === 'full') ? (
     <Suspense fallback={<div className="fixed inset-0 z-[230] grid place-items-center bg-slate-950/50"><div className="rounded-xl bg-white p-4">Đang mở tin nhắn...</div></div>}>
       <StudentConversationsDialog key={conversationIdentityKey} role={role} student={activeStudentProfile} identityKey={conversationIdentityKey}
@@ -7236,6 +7428,7 @@ ${lessonBlocks}`;
                 grades={adminGrades}
                 initialPanel={adminSettingsInitialPanel}
                 onSaveSetting={updateGlobalSetting}
+                onSaveSettingsBatch={updateGlobalSettingsBatch}
                 showNotification={showNotification}
               />
             </Suspense>
@@ -7327,7 +7520,7 @@ ${lessonBlocks}`;
               </WorkspaceErrorBoundary>
             </Suspense>
           )}
-          {isAdmin && showAdminCheckWorkspace && <AdminCheckWorkspace view={{ activeSchoolYear, adminCheckGrade, adminCheckSubject, adminCheckView, adminCheckSubmissionFilter, adminGrades, adminSubjects, adminCheckUploadTotals, adminCheckUploadRows, adminCheckMissingTotals, adminCheckMissingMatrix, adminCheckLearningTotals, adminCheckLearningRows, getGradeFromClassName, setAdminCheckGrade, setAdminCheckSubject, setAdminCheckView, setAdminCheckSubmissionFilter }} onClose={() => setShowAdminCheckWorkspace(false)} />}
+          {isAdmin && showAdminCheckWorkspace && <Suspense fallback={<div className="fixed inset-x-0 top-[76px] sm:top-[84px] bottom-0 z-[120] flex items-center justify-center bg-white text-sm font-black text-blue-700">Đang mở theo dõi học liệu...</div>}><AdminCheckWorkspace view={{ activeSchoolYear, adminCheckGrade, adminCheckSubject, adminCheckView, adminCheckSubmissionFilter, adminGrades, adminSubjects, adminCheckUploadTotals, adminCheckUploadRows, adminCheckMissingTotals, adminCheckMissingMatrix, adminCheckLearningTotals, adminCheckLearningRows, getGradeFromClassName, setAdminCheckGrade, setAdminCheckSubject, setAdminCheckView, setAdminCheckSubmissionFilter }} onClose={() => setShowAdminCheckWorkspace(false)} /></Suspense>}
           {isAdmin && showDataSafetyWorkspace && createPortal(
             <Suspense fallback={<div className="fixed inset-0 z-[1300] flex items-center justify-center bg-white text-sm font-black text-blue-700">Đang mở An toàn dữ liệu...</div>}>
               <AdminDataSafetyWorkspace
@@ -7361,24 +7554,26 @@ ${lessonBlocks}`;
           )}
           {isAdmin && showPasswordWorkspace && (
             <div className="fixed inset-x-0 top-[130px] sm:top-[84px] bottom-0 z-[120] overflow-hidden bg-slate-100 p-0 sm:p-2">
-              <PasswordWorkspace
-                newAdminPassword={newAdminPassword}
-                onAdminPasswordChange={setNewAdminPassword}
-                onSaveAdminPassword={saveAdminServerPassword}
-                isSavingAdminPassword={isSavingAdminPassword}
-                staffPassword={thdAdminPass}
-                onStaffPasswordChange={setThdAdminPass}
-                onSaveStaffPassword={saveStaffAccessConfig}
-                isSavingStaffPassword={isSavingStaffPassword === 'thd'}
-                isStudentCodeEnabled={isStudentCodeEnabled}
-                onToggleStudentCode={() => updateGlobalSetting('isStudentCodeEnabled', !isStudentCodeEnabled).catch(() => undefined)}
-                onClose={() => setShowPasswordWorkspace(false)}
-                students={<StudentAccountManager students={allStudents} showNotification={showNotification} />}
-              >
-                <Suspense fallback={<div className="password-panel p-3 text-sm text-slate-500">Đang tải quản lý tài khoản...</div>}>
-                  <TeacherAccountManager key={adminEducationLevel} grades={adminGrades} subjects={[...adminSubjects, 'Chủ nhiệm']} showNotification={showNotification} nanTeachers={nanTeachers} tqkTeachers={tqkTeachers} />
-                </Suspense>
-              </PasswordWorkspace>
+              <Suspense fallback={<div className="flex min-h-full items-center justify-center bg-white text-sm font-bold text-slate-600">Đang mở quản lý mật khẩu...</div>}>
+                <PasswordWorkspace
+                  newAdminPassword={newAdminPassword}
+                  onAdminPasswordChange={setNewAdminPassword}
+                  onSaveAdminPassword={saveAdminServerPassword}
+                  isSavingAdminPassword={isSavingAdminPassword}
+                  staffPassword={thdAdminPass}
+                  onStaffPasswordChange={setThdAdminPass}
+                  onSaveStaffPassword={saveStaffAccessConfig}
+                  isSavingStaffPassword={isSavingStaffPassword === 'thd'}
+                  isStudentCodeEnabled={isStudentCodeEnabled}
+                  onToggleStudentCode={() => updateGlobalSetting('isStudentCodeEnabled', !isStudentCodeEnabled).catch(() => undefined)}
+                  onClose={() => setShowPasswordWorkspace(false)}
+                  students={<Suspense fallback={null}><StudentAccountManager students={allStudents} showNotification={showNotification} /></Suspense>}
+                >
+                  <Suspense fallback={<div className="password-panel p-3 text-sm text-slate-500">Đang tải quản lý tài khoản...</div>}>
+                    <TeacherAccountManager key={adminEducationLevel} grades={adminGrades} subjects={[...adminSubjects, 'Chủ nhiệm']} showNotification={showNotification} nanTeachers={nanTeachers} tqkTeachers={tqkTeachers} />
+                  </Suspense>
+                </PasswordWorkspace>
+              </Suspense>
             </div>
           )}
           {isAdmin && adminModule !== 'notice' && showScheduleWorkspace && (
@@ -7439,169 +7634,7 @@ ${lessonBlocks}`;
                 ) : <p className="p-4 text-sm text-slate-500">Đang cập nhật tin tức...</p>}
               </div>
 
-              <div className="hidden">
-                  <div className="bg-white/60 p-1.5 rounded-full mb-3 flex w-[280px] shadow-sm border border-white shrink-0">
-                      <button onClick={() => setMobileHomeTab('notifications')} className={`flex-1 py-2 rounded-full text-xs font-black uppercase tracking-widest transition-all ${mobileHomeTab === 'notifications' ? 'bg-blue-600 text-white shadow-md' : 'text-slate-500 hover:text-blue-600'}`}>Thông báo</button>
-                      <button onClick={() => setMobileHomeTab('news')} className={`flex-1 py-2 rounded-full text-xs font-black uppercase tracking-widest transition-all ${mobileHomeTab === 'news' ? 'bg-blue-600 text-white shadow-md' : 'text-slate-500 hover:text-blue-600'}`}>Bản tin</button>
-                  </div>
-                  
-                  {/* Khung được chốt theo viewport để không phình ra sau khi tải thông báo. */}
-                  <div className="home-mobile-panel w-full bg-white/[0.03] backdrop-blur-[2px] rounded-[2rem] border border-white/15 p-1.5 transition-all duration-300 relative overflow-hidden shadow-lg flex flex-col">
-                      {mobileHomeTab === 'notifications' ? (
-                          <div className="bg-gradient-to-r from-white/[0.12] to-white/[0.02] rounded-[1.75rem] p-4 shadow-inner h-full flex flex-col relative overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-                              <h3 className="font-extrabold text-blue-900 mb-3 flex items-center gap-2 text-sm uppercase whitespace-nowrap"><Bell className="w-5 h-5 animate-pulse text-rose-500 shrink-0" /> Thông báo</h3>
-                              <div className="flex-1 overflow-hidden bg-white/[0.03] rounded-2xl p-3 border border-white/15 relative">
-                                  <div className="absolute top-0 left-0 right-0 h-6 bg-gradient-to-b from-white/15 to-transparent z-10 pointer-events-none"></div>
-                                  <div className="absolute bottom-0 left-0 right-0 h-6 bg-gradient-to-t from-white/15 to-transparent z-10 pointer-events-none"></div>
-                                  {pinnedNewsFeed.length > 0 && (
-                                      <div className="relative z-20 mb-2 space-y-1.5">
-                                          {pinnedNewsFeed.map(item => (
-                                              <button key={item.id} onClick={() => setViewingNews(item)} className="w-full text-left bg-amber-50/90 border border-amber-200 rounded-xl px-3 py-2 shadow-sm hover:bg-amber-100 transition-all">
-                                                  <div className="flex items-center gap-1.5 text-[8px] font-semibold uppercase tracking-wider text-amber-600 mb-0.5"><Pin className="w-3 h-3" fill="currentColor" /> Tin ghim</div>
-                                                  <h4 className="font-semibold text-amber-950 text-xs leading-snug line-clamp-2">{item.title}</h4>
-                                              </button>
-                                          ))}
-                                      </div>
-                                  )}
-                                  {combinedFeedSorted.length > 0 ? (
-                                      <marquee direction="up" scrollamount="2" className="h-full w-full" onMouseOver={(e) => e.currentTarget.stop()} onMouseOut={(e) => e.currentTarget.start()}>
-                                          <div className="flex flex-col gap-4 pb-8 pt-2">
-                                              {combinedFeedSorted.map(item => (
-                                                  <div key={item.id} onClick={() => { if (item.isAuto) { setRole('student'); setLoginRole('student'); setSelectedGrade(item.targetGrade); setSelectedSubject(item.targetSubject); setSelectedLesson(item.targetLesson); window.scrollTo({ top: 0, behavior: 'smooth' }); } else { setViewingNews(item); } }} className={`px-3 py-2.5 rounded-xl shadow-sm border cursor-pointer flex flex-col ${item.isAuto ? (item.iconType === 'quiz' ? 'bg-rose-50/60 border-rose-100/70' : item.iconType === 'note' ? 'bg-emerald-50/60 border-emerald-100/70' : 'bg-blue-50/60 border-blue-100/70') : 'bg-white/55 border-white/70'}`}>
-                                                      <h4 className={`font-semibold text-xs mb-1 leading-snug ${item.isAuto ? (item.iconType === 'quiz' ? 'text-rose-700' : item.iconType === 'note' ? 'text-emerald-700' : 'text-blue-700') : 'text-blue-900'}`}>{item.title}</h4>
-                                                      <div className="text-[9px] text-slate-500 font-semibold mb-1.5 pb-1.5 border-b border-slate-200/40">
-                                                          {item.isAuto ? (item.iconType === 'quiz' ? <CheckCircle2 className="w-3.5 h-3.5 text-rose-500 inline mr-1" /> : item.iconType === 'note' ? <BookOpen className="w-3.5 h-3.5 text-emerald-500 inline mr-1" /> : <FileText className="w-3.5 h-3.5 text-blue-500 inline mr-1" />) : <Calendar className="w-3.5 h-3.5 text-blue-400 inline mr-1" />}{new Date(item.timestamp).toLocaleDateString('vi-VN')}
-                                                      </div>
-                                                  </div>
-                                              ))}
-                                          </div>
-                                      </marquee>
-                                  ) : pinnedNewsFeed.length === 0 ? <p className="text-center text-[11px] text-slate-500 mt-10 italic">Đang cập nhật...</p> : null}
-                              </div>
-                          </div>
-                      ) : (
-                          <div className="bg-gradient-to-l from-white/[0.12] to-white/[0.02] rounded-[1.75rem] p-4 shadow-inner h-full flex flex-col relative overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-                              <div className="flex justify-between items-center mb-3">
-                                  <h3 className="font-extrabold text-blue-900 flex items-center gap-2 uppercase text-sm whitespace-nowrap"><Newspaper className="w-5 h-5 text-blue-600 shrink-0" /> Bản tin</h3>
-                                  {isAdmin && <button onClick={() => showAddNews ? closeNewsForm() : openNewsForm()} className="bg-blue-100 text-blue-700 p-1.5 rounded-lg shadow-sm">{showAddNews ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}</button>}
-                              </div>
-                              {isAdmin && showAddNews ? (
-                                  <div className="flex flex-col gap-2 flex-1 overflow-hidden">
-                                      <input type="text" placeholder={editingNews ? "Sửa tiêu đề..." : "Tiêu đề..."} className="w-full bg-slate-50 border p-2 rounded-xl text-xs font-bold focus:outline-none" value={newsTitle} onChange={(e) => setNewsTitle(e.target.value)} />
-                                      <div className="flex items-center gap-1 bg-white p-1 rounded-xl shadow-sm border border-slate-200 shrink-0">
-                                          <button type="button" onMouseDown={e => {e.preventDefault(); document.execCommand('bold')}} className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-700"><Bold className="w-3.5 h-3.5" /></button>
-                                          <button type="button" onMouseDown={e => {e.preventDefault(); document.execCommand('italic')}} className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-700"><Italic className="w-3.5 h-3.5" /></button>
-                                          <div className="w-px h-4 bg-slate-200 mx-1"></div>
-                                          <label className="flex items-center justify-center p-1.5 hover:bg-emerald-50 text-emerald-700 rounded-lg cursor-pointer">
-                                              <ImageIcon className="w-3.5 h-3.5" />
-                                              <input type="file" accept="image/*" onChange={handleNewsImageUpload} className="hidden" />
-                                          </label>
-                                          <label className="flex items-center justify-center p-1.5 hover:bg-emerald-50 text-emerald-700 rounded-lg cursor-pointer">
-                                              <Camera className="w-3.5 h-3.5" />
-                                              <input type="file" accept="image/*" capture="environment" onChange={handleNewsImageUpload} className="hidden" />
-                                          </label>
-                                      </div>
-                                      <div className="relative flex-1 bg-slate-50 rounded-xl border overflow-hidden min-h-[120px]">
-                                          <div ref={adminModule === 'notice' ? null : newsContentRef} contentEditable={true} onPaste={handlePasteToNews} data-placeholder="Nhập nội dung (có thể dán ảnh)..." className="rich-editor w-full h-full p-2 focus:outline-none text-xs overflow-y-auto" />
-                                      </div>
-                                      <button onClick={handleAddNews} disabled={isSubmittingNews} className="w-full bg-blue-600 text-white p-2.5 rounded-xl text-xs font-black shadow-lg flex justify-center items-center gap-2">
-                                          {isSubmittingNews ? <><Loader2 className="w-4 h-4 animate-spin"/> Đang gửi...</> : (editingNews ? 'Lưu sửa' : 'Đăng')}
-                                      </button>
-                                  </div>
-                              ) : (
-                                  <div className="flex-1 overflow-y-auto space-y-2 scrollbar-thin">
-                                      {displayNewsList.length === 0 ? <p className="text-center text-[11px] text-slate-400 mt-6">Danh sách trống</p> : displayNewsList.map(n => (
-                                          <div key={n.id} onClick={() => setViewingNews(n)} className={`bg-white/80 p-3 rounded-xl border border-white/50 shadow-sm cursor-pointer flex justify-between items-center ${n.isHidden ? 'opacity-65 bg-slate-100/50' : ''}`}>
-                                              <div className="pr-2 flex-1">
-                                                  <div className="flex flex-wrap items-center gap-1">
-                                                      {n.isHidden && <div className="mb-1 inline-flex items-center gap-1 rounded-full bg-slate-100 px-1.5 py-0.5 text-[8px] font-black uppercase text-slate-600">Ẩn</div>}
-                                                      {n.isHot && <div className="mb-1 inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[8px] font-black uppercase text-rose-600"><Sparkles className="w-3 h-3" fill="currentColor" /> Tin nóng</div>}
-                                                  </div>
-                                                  <h4 className="font-bold text-slate-800 text-xs line-clamp-2">{n.title}</h4>
-                                                  <div className="text-[9px] text-slate-400 mt-1 uppercase font-black">{new Date(n.createdAt).toLocaleDateString('vi-VN')}</div>
-                                              </div>
-                                              {renderNewsAdminActions(n)}
-                                          </div>
-                                      ))}
-                                  </div>
-                              )}
-                          </div>
-                      )}
-                  </div>
-              </div>
-
-              {/* Khung được chốt theo viewport để không phình ra sau khi tải thông báo. */}
-              <div className="hidden">
-                <div className="home-panel-card col-span-6 bg-white/[0.03] backdrop-blur-[2px] rounded-[2rem] border border-white/15 p-1.5 h-full">
-                  <div className="bg-gradient-to-r from-white/[0.12] to-white/[0.02] rounded-[1.75rem] p-5 border border-white/15 shadow-inner flex flex-col h-full relative overflow-hidden">
-                    <h3 className="font-extrabold text-blue-900 mb-4 flex items-center gap-2 text-sm uppercase font-black whitespace-nowrap"><Bell className="w-5 h-5 animate-pulse text-rose-500 shrink-0" /> Thông báo</h3>
-                    <div className="flex-1 overflow-hidden bg-white/[0.03] rounded-2xl p-4 border border-white/15 relative">
-                      <div className="absolute top-0 left-0 right-0 h-10 bg-gradient-to-b from-white/15 to-transparent z-10 pointer-events-none"></div><div className="absolute bottom-0 left-0 right-0 h-10 bg-gradient-to-t from-white/15 to-transparent z-10 pointer-events-none"></div>
-                      {pinnedNewsFeed.length > 0 && (
-                        <div className="relative z-20 mb-3 space-y-2">
-                          {pinnedNewsFeed.map(item => (
-                            <button key={item.id} onClick={() => setViewingNews(item)} className="w-full text-left bg-amber-50/90 border border-amber-200 rounded-xl px-3 py-2.5 shadow-sm hover:bg-amber-100 hover:shadow-md transition-all">
-                              <div className="flex items-center gap-1.5 text-[9px] font-semibold uppercase tracking-wider text-amber-600 mb-1"><Pin className="w-3.5 h-3.5" fill="currentColor" /> Tin ghim</div>
-                              <h4 className="font-semibold text-amber-950 text-sm leading-snug line-clamp-1">{item.title}</h4>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                      {combinedFeedSorted.length > 0 ? (
-                        <marquee direction="up" scrollamount="2" className="h-full w-full" onMouseOver={(e) => e.currentTarget.stop()} onMouseOut={(e) => e.currentTarget.start()}>
-                          <div className="flex flex-col gap-3 pb-6 pt-2">{combinedFeedSorted.map(item => (<div key={item.id} onClick={() => { if (item.isAuto) { setRole('student'); setLoginRole('student'); setSelectedGrade(item.targetGrade); setSelectedSubject(item.targetSubject); setSelectedLesson(item.targetLesson); window.scrollTo({ top: 0, behavior: 'smooth' }); } else { setViewingNews(item); } }} className={`px-4 py-3 rounded-xl shadow-sm border cursor-pointer flex flex-col ${item.isAuto ? (item.iconType === 'quiz' ? 'bg-rose-50/60 border-rose-100/70 hover:bg-rose-50/75' : item.iconType === 'note' ? 'bg-emerald-50/60 border-emerald-100/70 hover:bg-emerald-50/75' : 'bg-blue-50/60 border-blue-100/70 hover:bg-blue-50/75') : 'bg-white/55 border-white/70 hover:bg-white/70'}`}><h4 className={`font-semibold text-sm mb-1 leading-snug transition-colors ${item.isAuto ? (item.iconType === 'quiz' ? 'text-rose-700' : item.iconType === 'note' ? 'text-emerald-700' : 'text-blue-700') : 'text-blue-900'}`}>{item.title}</h4><div className="text-[10px] text-slate-500 font-semibold">{item.isAuto ? (item.iconType === 'quiz' ? <CheckCircle2 className="w-3.5 h-3.5 text-rose-500 inline mr-1" /> : item.iconType === 'note' ? <BookOpen className="w-3.5 h-3.5 text-emerald-500 inline mr-1" /> : <FileText className="w-3.5 h-3.5 text-blue-500 inline mr-1" />) : <Calendar className="w-3.5 h-3.5 text-blue-400 inline mr-1" />}{new Date(item.timestamp).toLocaleDateString('vi-VN')}</div></div>))}</div>
-                        </marquee>
-                      ) : pinnedNewsFeed.length === 0 ? <p className="text-center text-sm text-slate-500 mt-10 italic">Đang cập nhật bản tin mới nhất...</p> : null}
-                    </div>
-                  </div>
-                </div>
-                <div className="home-panel-card col-span-6 bg-white/[0.03] backdrop-blur-[2px] rounded-[2rem] border border-white/15 p-1.5 h-full">
-                  <div className="bg-gradient-to-l from-white/[0.12] to-white/[0.02] rounded-[1.75rem] p-5 border border-white/15 shadow-inner flex flex-col h-full overflow-hidden">
-                    <div className="flex justify-between items-center mb-4 pl-2 gap-3"><h3 className="font-extrabold text-blue-900 flex items-center gap-2 uppercase text-sm font-black whitespace-nowrap"><Newspaper className="w-5 h-5 text-blue-600 shrink-0" /> Bản tin</h3>{isAdmin && <button onClick={() => showAddNews ? closeNewsForm() : openNewsForm()} className="bg-blue-100 text-blue-700 p-1.5 rounded-lg shadow-sm shrink-0">{showAddNews ? <X className="w-5 h-5" /> : <Plus className="w-5 h-5" />}</button>}</div>
-                    {isAdmin && showAddNews ? (
-                      <div className="flex flex-col gap-3 flex-1 overflow-hidden animate-in fade-in duration-300">
-                          <input type="text" placeholder={editingNews ? "Sửa tiêu đề tin tức..." : "Tiêu đề tin tức..."} className="w-full bg-slate-50 border p-3 rounded-xl text-base font-bold focus:outline-none focus:border-blue-400" value={newsTitle} onChange={(e) => setNewsTitle(e.target.value)} />
-                          <div className="flex items-center gap-2 bg-white p-1.5 rounded-2xl shadow-sm border border-slate-200 shrink-0">
-                              <button type="button" onMouseDown={e => {e.preventDefault(); document.execCommand('bold')}} className="p-2 hover:bg-slate-100 rounded-lg text-slate-700"><Bold className="w-4 h-4" /></button>
-                              <button type="button" onMouseDown={e => {e.preventDefault(); document.execCommand('italic')}} className="p-2 hover:bg-slate-100 rounded-lg text-slate-700"><Italic className="w-4 h-4" /></button>
-                              <div className="w-px h-5 bg-slate-200 mx-1"></div>
-                              <label className="flex items-center gap-1 p-2 hover:bg-emerald-50 text-emerald-700 rounded-lg cursor-pointer font-bold text-xs">
-                                  <ImageIcon className="w-4 h-4" /> Tải ảnh
-                                  <input type="file" accept="image/*" onChange={handleNewsImageUpload} className="hidden" />
-                              </label>
-                              <label className="flex items-center gap-1 p-2 hover:bg-emerald-50 text-emerald-700 rounded-lg cursor-pointer font-bold text-xs">
-                                  <Camera className="w-4 h-4" /> Chụp
-                                  <input type="file" accept="image/*" capture="environment" onChange={handleNewsImageUpload} className="hidden" />
-                              </label>
-                          </div>
-                          <div className="relative flex-1 bg-slate-50 rounded-xl border overflow-hidden min-h-[150px]">
-                              <div ref={adminModule === 'notice' ? null : newsContentRef} contentEditable={true} onPaste={handlePasteToNews} data-placeholder="Nhập nội dung (có thể dán ảnh)..." className="rich-editor w-full h-full p-4 focus:outline-none text-sm overflow-y-auto" />
-                          </div>
-                          <button onClick={handleAddNews} disabled={isSubmittingNews} className="w-full bg-blue-600 text-white p-3 rounded-xl text-base font-black shadow-lg hover:bg-blue-700 transition-all flex justify-center items-center gap-2">
-                              {isSubmittingNews ? <><Loader2 className="w-5 h-5 animate-spin"/> Đang gửi...</> : (editingNews ? 'Lưu bản tin' : 'Đăng tin ngay')}
-                          </button>
-                      </div>
-                    ) : (
-                      <div className="flex-1 overflow-y-auto space-y-3 scrollbar-thin">
-                        {displayNewsList.length === 0 ? <p className="text-center text-sm text-slate-400 mt-10">Danh sách trống</p> : displayNewsList.map(n => (
-                          <div key={n.id} onClick={() => setViewingNews(n)} className={`bg-white/70 p-4 rounded-2xl border border-white/50 shadow-sm cursor-pointer flex justify-between items-center hover:bg-white group transition-all ${n.isHidden ? 'opacity-65 bg-slate-100/50' : ''}`}>
-                              <div className="pr-3 flex-1">
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                      {n.isHidden && <div className="mb-2 inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[8px] font-black uppercase text-slate-600">Tạm ẩn</div>}
-                                      {n.isHot && <div className="mb-2 inline-flex items-center gap-1 rounded-full bg-rose-100 px-2.5 py-1 text-[9px] font-black uppercase tracking-widest text-rose-600"><Sparkles className="w-3.5 h-3.5" fill="currentColor" /> Tin nóng</div>}
-                                  </div>
-                                  <h4 className="font-bold text-slate-800 text-sm line-clamp-2 group-hover:text-blue-600">{n.title}</h4>
-                                  <div className="text-[10px] text-slate-400 mt-2 uppercase font-black tracking-widest">{new Date(n.createdAt).toLocaleDateString('vi-VN')}</div>
-                              </div>
-                              {renderNewsAdminActions(n)}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-
+              {!narrowDesktopHome && (
               <div className={`home-desktop-panels hidden lg:block w-full ${isAdmin ? 'max-w-[1320px]' : 'max-w-[920px]'} mx-auto`}>
                 <div className="home-news-shell rounded-[1.5rem] overflow-hidden bg-white/[0.62] backdrop-blur-md border border-white/55 shadow-lg">
                   <div className="bg-rose-700 px-4 py-2.5 text-white flex items-center justify-between gap-3">
@@ -7675,56 +7708,6 @@ ${lessonBlocks}`;
                           </div>
                         )}
                       </div>
-                      <div className="hidden">
-                        {featuredHomepageNews ? (() => {
-                          const featuredImage = getSharpNewsImageSrc(extractNewsImageSrc(featuredHomepageNews.content));
-                          const featuredFallbackImage = getNewsImageFallbackSrc(featuredHomepageNews.content);
-                          const featuredFileId = extractNewsDriveFileId(featuredHomepageNews.content);
-                          const featuredSummary = getNewsPlainText(featuredHomepageNews.content);
-                          return (
-                            <button type="button" onClick={() => setViewingNews(featuredHomepageNews)} className="w-full text-left group flex flex-col h-full">
-                              <div className="h-[clamp(220px,30vh,340px)] rounded-xl bg-white overflow-hidden border border-slate-100 shadow-sm flex items-center justify-center">
-                                {featuredImage ? (
-                                  <img
-                                    src={featuredImage}
-                                    alt={featuredHomepageNews.title}
-                                    onError={(event) => {
-                                      const attempt = Number(event.currentTarget.dataset.newsImageAttempt || '0');
-                                      if (featuredFileId && attempt === 0) {
-                                        event.currentTarget.dataset.newsImageAttempt = '1';
-                                        event.currentTarget.src = `https://lh3.googleusercontent.com/d/${featuredFileId}=w1600`;
-                                        return;
-                                      }
-                                      if (featuredFallbackImage && event.currentTarget.src !== featuredFallbackImage) {
-                                        event.currentTarget.dataset.newsImageAttempt = '2';
-                                        event.currentTarget.src = featuredFallbackImage;
-                                        return;
-                                      }
-                                      handleRichContentImageError(event);
-                                    }}
-                                    className="h-full w-full object-contain object-center transition-transform duration-500"
-                                  />
-                                ) : (
-                                  <div className="h-full w-full bg-gradient-to-br from-blue-50 via-white to-sky-100 flex items-center justify-center">
-                                    <Newspaper className="w-14 h-14 text-blue-200" />
-                                  </div>
-                                )}
-                              </div>
-                              <h4 className={`mt-3 text-xl leading-snug font-semibold group-hover:underline ${featuredHomepageNews.isHot ? 'text-rose-700' : 'text-blue-800'}`}>{featuredHomepageNews.title}</h4>
-                              <div className="mt-2 flex flex-wrap items-center gap-3 text-[12px] font-medium text-slate-500">
-                                {featuredHomepageNews.isPinned && <span className="inline-flex items-center gap-1 text-amber-600"><Pin className="w-3.5 h-3.5" fill="currentColor" /> Tin ghim</span>}
-                                {featuredHomepageNews.isHot && <span className="inline-flex items-center gap-1 text-rose-600"><Sparkles className="w-3.5 h-3.5" fill="currentColor" /> Tin nóng</span>}
-                                <span className="inline-flex items-center gap-1 text-emerald-700"><Calendar className="w-3.5 h-3.5" /> {new Date(featuredHomepageNews.createdAt).toLocaleDateString('vi-VN')}</span>
-                              </div>
-                              {featuredSummary && <p className="mt-2 text-sm leading-relaxed text-slate-600 line-clamp-2">{featuredSummary}</p>}
-                            </button>
-                          );
-                        })() : (
-                          <div className="h-full min-h-[260px] rounded-xl border border-dashed border-slate-200 bg-slate-50/70 flex items-center justify-center text-sm text-slate-400">
-                            Đang cập nhật tin tức...
-                          </div>
-                        )}
-                      </div>
 
                       <div className="col-span-5 h-full min-h-0 bg-white/35 rounded-xl overflow-y-auto border border-white/50 backdrop-blur-sm">
                         {homepageNewsList.length === 0 ? (
@@ -7752,6 +7735,7 @@ ${lessonBlocks}`;
                   )}
                 </div>
               </div>
+              )}
             </div>
           )}
 
@@ -7760,20 +7744,7 @@ ${lessonBlocks}`;
         
         {restoringLogin && <p role="status" className="fixed bottom-4 left-1/2 z-[170] -translate-x-1/2 rounded-lg bg-white px-4 py-2 text-sm text-blue-800 shadow-lg">Đang kiểm tra phiên đăng nhập…</p>}
         {showPasswordModal && <UnifiedLoginDialog username={teacherUsername} password={passwordInput} remember={rememberLogin} onRememberChange={setRememberLogin} onUsernameChange={setTeacherUsername} onPasswordChange={setPasswordInput} onSubmit={handleLogin} onClose={cancelLogin} pending={isLoggingIn} error={errorMsg} onRegister={() => { cancelLogin(); window.location.hash = '/dang-ky'; }} />}
-        {viewingNews && (
-          <Suspense fallback={<div className="fixed inset-0 z-50 flex items-center justify-center bg-white text-sm font-black text-blue-700">Đang mở bản tin...</div>}>
-            <NewsViewerModal
-              news={viewingNews}
-              isAdmin={isAdmin}
-              isAdmissionNews={isAdmissionNewsItem(viewingNews)}
-              admissionSchoolYear={admissionSchoolYear}
-              onEdit={handleEditNews}
-              onClose={() => setViewingNews(null)}
-              onOpenAdmission={() => setShowAdmissionForm(true)}
-              onContentError={handleRichContentImageError}
-            />
-          </Suspense>
-        )}
+        {newsViewerDialog}
         {showAdmissionForm && (
           <Suspense fallback={<div className="fixed inset-0 z-[70] flex items-center justify-center bg-white text-sm font-black text-sky-700">Đang mở form tuyển sinh...</div>}>
             <AdmissionFormModal
@@ -7821,7 +7792,7 @@ ${lessonBlocks}`;
             {selectedGrade && <><ChevronRight className="w-3 h-3 sm:w-4 sm:h-4 mx-0.5 sm:mx-2 opacity-30 flex-shrink-0" /><div className="teacher-class-navigation relative flex-shrink-0" data-class-short={teacherClassLabel(teacherProfile, selectedGrade).replace(/^Lớp\s+/, '')}><select aria-label="Khối lớp" value={selectedGrade} onChange={(e) => { setSelectedGrade(e.target.value); setIsTextbookExpanded(role !== 'teacher'); }} className="appearance-none bg-emerald-50 text-emerald-700 border border-emerald-100 pl-1.5 pr-5 sm:pl-2 sm:pr-7 py-0.5 rounded-md sm:rounded-lg whitespace-nowrap font-black focus:outline-none focus:ring-2 focus:ring-emerald-100 cursor-pointer">{navigationGrades.map(g => <option key={g} value={g}>{role === 'teacher' ? teacherClassLabel(teacherProfile, g) : 'Khối ' + g}</option>)}</select><ChevronDown className="pointer-events-none absolute right-1 sm:right-2 top-1/2 -translate-y-1/2 w-3 h-3 opacity-60" /></div></>}
             {selectedSubject && <><ChevronRight className="w-3 h-3 sm:w-4 sm:h-4 mx-0.5 sm:mx-2 opacity-30 flex-shrink-0" />{role === 'teacher'
               ? <TeacherSubjectSelect subjects={navigationSubjects} value={selectedSubject} onChange={selectLearningSubject} />
-              : <button onClick={() => setSelectedLesson(null)} aria-label={`Danh sách tuần môn ${selectedSubject}`} title={selectedSubject} className="student-subject-return bg-sky-50 text-sky-700 border border-sky-100 px-1.5 sm:px-2 py-0.5 rounded-md sm:rounded-lg whitespace-nowrap truncate min-w-0 max-w-[82px] sm:max-w-none">{selectedSubject}</button>}</>}
+              : <button onClick={() => setSelectedLesson(null)} aria-label={`Danh sách tuần môn ${selectedSubject}`} title={selectedSubject} className="student-subject-return bg-sky-50 text-sky-700 border border-sky-100 px-1.5 sm:px-2 py-0.5 rounded-md sm:rounded-lg whitespace-nowrap truncate min-w-0 max-w-[130px] sm:max-w-none"><span className="sm:hidden">{getSubjectShortName(selectedSubject)}</span><span className="hidden sm:inline">{selectedSubject}</span></button>}</>}
             {role === 'student' && activeStudentProfile?.isClassLeader && !selectedLesson && (
               <button type="button" onClick={() => setShowClassOps(true)} className="ml-auto sm:ml-3 bg-emerald-600 text-white px-2.5 sm:px-3 py-1.5 rounded-lg sm:rounded-xl whitespace-nowrap flex items-center gap-1.5 shadow-sm">
                 <ListChecks className="w-3.5 h-3.5" /> <span>Điểm danh</span>
@@ -7857,6 +7828,7 @@ ${lessonBlocks}`;
     <div className={`min-h-screen flex flex-col text-slate-800 font-sans relative ${mobileTeacher ? 'teacher-mobile ' : ''}${compactTeacherLesson ? 'teacher-lesson-focus ' : ''}${selectedLesson ? 'lesson-reading ' : ''}${role === 'student' ? `student-portal${selectedLesson ? ' student-reading' : ''}` : role === 'teacher' ? 'teacher-portal' : ''}`} style={focusBackgroundStyle}><MainBackground />
       {restoringLogin && <p role="status" className="fixed bottom-4 left-1/2 z-[170] -translate-x-1/2 rounded-lg bg-white px-4 py-2 text-sm text-blue-800 shadow-lg">Đang kiểm tra phiên đăng nhập…</p>}
       {notificationToast}
+      {newsViewerDialog}
       {role === 'teacher' && showTeacherScores && teacherQuickScorePanel && createPortal(<div className="teacher-score-popup" role="dialog" aria-modal="true" aria-label="Điểm số" onKeyDown={event => { if (event.key === 'Escape') { setShowTeacherScores(false); setShowLearningResultsWorkspace(false); setQuickScoreLockedContext(null); } }}>{teacherQuickScorePanel}</div>, document.body)}
       {role === 'teacher' && educationGrades('primary').includes(String(scorebookGrade)) && <WorkspaceErrorBoundary title="Sổ điểm tiểu học" onClose={() => setScorebookGrade(null)}>
         <Suspense fallback={<div className="fixed inset-0 z-[140] bg-white p-8">Đang mở sổ điểm tiểu học…</div>}>
@@ -7902,6 +7874,7 @@ ${lessonBlocks}`;
           )}
 
           {role === 'teacher' && (showQuizEditor || showQuizComposeWorkspace || showQuizWorkWorkspace) && (
+            <Suspense fallback={<div className="fixed inset-0 z-[150] flex items-center justify-center bg-white/85 text-sm font-bold text-emerald-700">Đang mở không gian kiểm tra…</div>}>
             <TeacherQuizWorkspace activeTab={teacherQuizWorkspaceTab} onTabChange={selectTeacherQuizWorkspaceTab} onClose={closeTeacherQuizWorkspace} loading={isLoadingQuiz}
               classLabel={teacherClassLabel(teacherProfile, selectedGrade)}
               context={selectedSubject + ' · ' + getWeekDisplayName(selectedLesson) + ' · ' + activeSchoolYear}
@@ -7936,7 +7909,7 @@ ${lessonBlocks}`;
                     </div>
                   )}
 
-                  <QuizComposerToolbar editorRef={quizEditorRef} onInput={handleQuizEditorInput} onImageUpload={handleQuizImageUpload} />
+                  <Suspense fallback={null}><QuizComposerToolbar editorRef={quizEditorRef} onInput={handleQuizEditorInput} onImageUpload={handleQuizImageUpload} /></Suspense>
 
                   <div>
                     <div>
@@ -7946,8 +7919,8 @@ ${lessonBlocks}`;
                   </div>
 
                   <details className="quiz-advanced" open={quizAnswerExpanded} onToggle={event => setQuizAnswerExpanded(event.currentTarget.open)}><summary>Đáp án và biểu điểm · Chỉ giáo viên xem</summary>
-                    <QuizAnswerEditor key={quizId || 'draft'} html={quizAnswerHtml} editorRef={quizAnswerEditorRef} active={teacherQuizWorkspaceTab === 'compose' && quizAnswerExpanded}
-                      onInput={handleQuizAnswerInput} onPaste={handleQuizAnswerPaste} onGenerate={handleGenerateQuizAnswer} generating={isGeneratingQuizAnswer} />
+                    <Suspense fallback={null}><QuizAnswerEditor key={quizId || 'draft'} html={quizAnswerHtml} editorRef={quizAnswerEditorRef} active={teacherQuizWorkspaceTab === 'compose' && quizAnswerExpanded}
+                      onInput={handleQuizAnswerInput} onPaste={handleQuizAnswerPaste} onGenerate={handleGenerateQuizAnswer} generating={isGeneratingQuizAnswer} /></Suspense>
                   </details>
 
                   <section className="quiz-auto-section">
@@ -8067,7 +8040,7 @@ ${lessonBlocks}`;
                                 {submission.aiError && submission.aiStatus === 'error' && (
                                   <div className="mt-3 rounded-xl border border-rose-100 bg-rose-50 p-3 text-xs font-black text-rose-700">{submission.aiError}</div>
                                 )}
-                                <TeacherEssayReview submission={submission} draft={draft} busy={reviewPendingId === submission.id || gradingSubmissionId === submission.id} canWrite={canWriteCurrentSchoolYear} onChange={(key,value) => updateSubmissionGradeDraft(submission.id,key,value)} onSave={() => saveTeacherGradeForSubmission(submission)} onSend={() => saveTeacherGradeForSubmission(submission, { send:true })} onAi={() => runAiGradingForSubmission(submission)} onAiStatus={signal => requestEssayWork('status', { id:submission.id }, { signal })} onExternalAi={provider => openEssayExternalAi(submission, allQuizzes.find(q => q.id === submission.quizId), provider)} />
+                                <Suspense fallback={null}><TeacherEssayReview submission={submission} draft={draft} busy={reviewPendingId === submission.id || gradingSubmissionId === submission.id} canWrite={canWriteCurrentSchoolYear} onChange={(key,value) => updateSubmissionGradeDraft(submission.id,key,value)} onSave={() => saveTeacherGradeForSubmission(submission)} onSend={() => saveTeacherGradeForSubmission(submission, { send:true })} onAi={() => runAiGradingForSubmission(submission)} onAiStatus={signal => requestEssayWork('status', { id:submission.id }, { signal })} onExternalAi={provider => openEssayExternalAi(submission, allQuizzes.find(q => q.id === submission.quizId), provider)} /></Suspense>
                               </div>
                             );
                           })}
@@ -8076,7 +8049,7 @@ ${lessonBlocks}`;
                     </div>
                     )}
                         </div></>}
-              publish={<TeacherQuizPublishPanel published={currentQuizVisibleForStudents} publishAt={quizPublishAt} hasContent={(!isLoadingQuiz && (quizHasQuickContent || selfQuizDraft.questions.length > 0))} saving={isSavingQuiz || isLoadingQuiz} hideLabel={quizPublishAction.label}
+              publish={<Suspense fallback={null}><TeacherQuizPublishPanel published={currentQuizVisibleForStudents} publishAt={quizPublishAt} hasContent={(!isLoadingQuiz && (quizHasQuickContent || selfQuizDraft.questions.length > 0))} saving={isSavingQuiz || isLoadingQuiz} hideLabel={quizPublishAction.label}
                 onPreview={openQuickQuizPreview} onHide={handleToggleQuizPublish}>
                 <p className="text-sm text-slate-600">{pendingQuizDeliveryMode === 'auto' ? 'Học sinh làm trắc nghiệm trực tuyến.' : 'Học sinh xem đề và nộp bài tự luận.'} {pendingQuizScoreTarget ? 'Ghi điểm vào ' + pendingQuizScoreTarget.label + '.' : 'Không tự ghi vào sổ điểm.'}</p>
 <details className="quiz-advanced"><summary>Tùy chọn phát đề</summary>              {selfQuizDraft?.questions?.length > 0 && (
@@ -8138,8 +8111,9 @@ ${lessonBlocks}`;
                 <input type="datetime-local" value={quizPublishModalAt} onChange={(e) => setQuizPublishModalAt(e.target.value)} className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 font-bold text-slate-700 outline-none" />
                 <button onClick={confirmQuizSchedule} className="mt-3 w-full py-2.5 bg-blue-600 text-white rounded-xl font-black text-xs">Lưu và hẹn phát</button>
               </div>
-              </TeacherQuizPublishPanel>}
+              </TeacherQuizPublishPanel></Suspense>}
             />
+            </Suspense>
           )}
 
       {confirmModal.show && (
@@ -8163,7 +8137,7 @@ ${lessonBlocks}`;
           onClose={() => { adminTeaching.close(); window.history.replaceState(null, '', window.location.pathname + window.location.search); }} />
           : loginRole === 'teacher' ? <div className="teacher-header-identity"><TeacherIdentity profile={teacherProfile} /></div> : <div className="flex items-center space-x-3 cursor-pointer group flex-shrink-0" onClick={resetNavigationWithClean}>
             <div className="bg-blue-600 p-2 rounded-xl shadow-md group-hover:bg-blue-700 transition-colors"><Library className="w-5 h-5 text-white" /></div>
-            <div className="hidden sm:block leading-tight"><span className="font-black text-lg block tracking-tighter">{SCHOOL_OPTIONS.find(school => school.code === currentContentSchoolCode)?.name || 'Kho Học Liệu Số'}</span><span className="text-[10px] text-blue-600 font-black uppercase tracking-widest">Kho Học Liệu Số</span></div>
+            <div className="hidden sm:block leading-tight"><span className="font-black text-lg block tracking-tighter">{SCHOOL_OPTIONS.find(school => school.code === currentContentSchoolCode)?.name || 'TTHTCĐ phường Trung Mỹ Tây'}</span><span className="text-[10px] text-blue-600 font-black uppercase tracking-widest">TTHTCĐ phường Trung Mỹ Tây</span></div>
           </div>}
           {role !== 'teacher' && loginRole !== 'teacher' && (
           <div className={`student-header-news ${role === 'student' && loginRole !== 'teacher' ? 'has-learning-updates' : ''} flex flex-1 ml-3 sm:ml-6 mr-3 sm:mr-6 items-center overflow-hidden bg-slate-50/80 rounded-full px-3 py-1.5 border border-slate-200/60 shadow-inner`}>
@@ -8190,10 +8164,10 @@ ${lessonBlocks}`;
           )}
 
           {(compactTeacherLesson || mobileTeacher) && learningNavigation}
-          <TeacherHeaderActions onHome={resetNavigationWithClean} onBack={mobileTeacher && selectedLesson ? () => setSelectedLesson(null) : undefined} onLogout={mobileTeacher ? handleLogout : undefined} mobile={mobileTeacher} compact={compactTeacherLesson || mobileTeacher} teacherName={teacherProfile?.fullName || teacherProfile?.username || 'Giáo viên'} primaryActions={<>{role === 'teacher' && <TeacherQuizManager key={`quizzes-${teacherProfile?.teacherId || teacherProfile?.id || 'teacher'}/${activeSchoolYear}`}
+          <TeacherHeaderActions onHome={resetNavigationWithClean} onBack={mobileTeacher && selectedLesson ? () => setSelectedLesson(null) : undefined} onLogout={mobileTeacher ? handleLogout : undefined} mobile={mobileTeacher} compact={compactTeacherLesson || mobileTeacher} teacherName={teacherProfile?.fullName || teacherProfile?.username || 'Giáo viên'} primaryActions={<>{role === 'teacher' && <Suspense fallback={null}><TeacherQuizManager key={`quizzes-${teacherProfile?.teacherId || teacherProfile?.id || 'teacher'}/${activeSchoolYear}`}
               onAiGrade={runAiGradingForSubmission} canAiGrade={canWriteCurrentSchoolYear}
               currentContext={{ grade: selectedGrade, subject: selectedSubject, lesson: selectedLesson }}
-              renderEssayReview={(submission, _student, assignment, { inline = false } = {}) => { const Review = inline ? EssayGradingPanel : TeacherEssayReview; return <Review submission={submission} draft={submissionGradeDrafts[submission.id]} busy={reviewPendingId === submission.id || gradingSubmissionId === submission.id} canWrite={canWriteCurrentSchoolYear} onChange={(key, value) => updateSubmissionGradeDraft(submission.id, key, value)} onSave={() => saveTeacherGradeForSubmission(submission)} onSend={() => saveTeacherGradeForSubmission(submission, { send: true })} onAi={() => runAiGradingForSubmission(submission)} onAiStatus={signal => requestEssayWork('status', { id:submission.id }, { signal })} onExternalAi={provider => openEssayExternalAi(submission, assignment, provider)} />; }}
+              renderEssayReview={(submission, _student, assignment, { inline = false } = {}) => { const Review = inline ? EssayGradingPanel : TeacherEssayReview; return <Suspense fallback={null}><Review submission={submission} draft={submissionGradeDrafts[submission.id]} busy={reviewPendingId === submission.id || gradingSubmissionId === submission.id} canWrite={canWriteCurrentSchoolYear} onChange={(key, value) => updateSubmissionGradeDraft(submission.id, key, value)} onSave={() => saveTeacherGradeForSubmission(submission)} onSend={() => saveTeacherGradeForSubmission(submission, { send: true })} onAi={() => runAiGradingForSubmission(submission)} onAiStatus={signal => requestEssayWork('status', { id:submission.id }, { signal })} onExternalAi={provider => openEssayExternalAi(submission, assignment, provider)} /></Suspense>; }}
               profile={teacherProfile} subscriptionScope={{ user: { uid: user?.uid }, scoped: SCOPED_AUTH_ENABLED, identity: scopedIdentity, isAdmin: adminTeaching.active }} schoolYear={activeSchoolYear} isQuizVisible={isQuizVisibleForStudents}
               onOpenQuiz={(quiz, action) => {
                 if (!teacherCanUseScope(quiz.grade, quiz.subject) || !contentBelongsToCampus(quiz, currentContentSchoolCode)) return false;
@@ -8202,8 +8176,8 @@ ${lessonBlocks}`;
                 if (action === 'compose') { setQuizTeacherTab('compose'); setShowQuizResults(false); setShowQuizWorkWorkspace(false); setShowQuizComposeWorkspace(true); }
                 else { setShowQuizComposeWorkspace(false); openScoreTeacherTab(); setShowHandwrittenSubmissions(false); }
                 return true;
-              }} />}</>} primaryTools={<>
-            {role === 'teacher' && <TeacherSplitScreen profile={teacherProfile} subscriptionScope={{ user: { uid: user?.uid }, scoped: SCOPED_AUTH_ENABLED, identity: scopedIdentity, isAdmin: adminTeaching.active }} schoolYear={activeSchoolYear} currentContext={{ grade: selectedGrade, subject: selectedSubject, lesson: selectedLesson }} />}
+              }} /></Suspense>}</>} primaryTools={<>
+            {role === 'teacher' && <Suspense fallback={null}><TeacherSplitScreen profile={teacherProfile} subscriptionScope={{ user: { uid: user?.uid }, scoped: SCOPED_AUTH_ENABLED, identity: scopedIdentity, isAdmin: adminTeaching.active }} schoolYear={activeSchoolYear} currentContext={{ grade: selectedGrade, subject: selectedSubject, lesson: selectedLesson }} /></Suspense>}
             {role === 'teacher' && <button type="button" className="teacher-scores-trigger" title="Điểm số của lớp và môn đang chọn" disabled={!selectedGrade || !selectedSubject}
               onClick={() => {
                 if (!teacherCanUseScope(selectedGrade, selectedSubject)) return;
@@ -8212,7 +8186,7 @@ ${lessonBlocks}`;
                 openQuickScoreWorkspace({ grade: selectedGrade, subjectName: selectedSubject, locked: true });
                 if (Number(selectedGrade) >= 6) setShowTeacherScores(true);
               }}><FileText className="h-4 w-4" /><span>Điểm số</span></button>}
-            {role === 'teacher' && <TeacherLearningMaterialTracker key={`${teacherProfile?.teacherId || teacherProfile?.id || 'teacher'}/${activeSchoolYear}`}
+            {role === 'teacher' && <Suspense fallback={null}><TeacherLearningMaterialTracker key={`${teacherProfile?.teacherId || teacherProfile?.id || 'teacher'}/${activeSchoolYear}`}
               profile={teacherProfile} subscriptionScope={{ user: { uid: user?.uid }, scoped: SCOPED_AUTH_ENABLED, identity: scopedIdentity, isAdmin: adminTeaching.active }}
               schoolCode={currentContentSchoolCode} schoolYear={activeSchoolYear} isQuizVisible={isQuizVisibleForStudents}
               onOpenLesson={(row, lesson) => {
@@ -8220,7 +8194,7 @@ ${lessonBlocks}`;
                 setSelectedGrade(row.grade); setSelectedSubject(row.subject); setSelectedLesson(String(lesson));
                 setTeacherTab('giang_day'); setViewingMaterial(null); setShowCommonLibraryWorkspace(false);
                 window.scrollTo({ top: 0, behavior: 'smooth' });
-              }} />}</>}>
+              }} /></Suspense>}</>}>
             {loginRole === 'teacher' ? (
               <button onClick={handleToggleRole} title={role === 'teacher' ? 'Xem thử giao diện học sinh' : 'Trở lại góc nhìn giáo viên'} aria-label={role === 'teacher' ? 'Xem thử giao diện học sinh' : 'Trở lại góc nhìn giáo viên'} className={`flex items-center space-x-1 sm:space-x-2.5 px-3 py-2 sm:px-4 sm:py-2 rounded-full border shadow-sm transition-all hover:scale-105 active:scale-95 ${role === 'teacher' ? 'bg-indigo-50 border-indigo-200 text-indigo-700 hover:bg-indigo-100' : 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'}`}>
                 {role === 'teacher' ? <GraduationCap className="w-4 h-4 sm:w-4.5 sm:h-4.5" /> : <User className="w-4 h-4 sm:w-4.5 sm:h-4.5" />}
@@ -8232,8 +8206,12 @@ ${lessonBlocks}`;
               </button>
             ) : loginRole === 'student' ? (
               <>
+                <button type="button" onClick={() => setShowStudentNewsDrawer(true)} title="Bảng tin và thời khóa biểu" aria-label="Bảng tin và thời khóa biểu" className="student-news-trigger inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-blue-100 bg-blue-50 px-2.5 text-xs font-medium text-blue-700 shadow-sm hover:bg-blue-100 sm:px-3">
+                  <Newspaper className="h-4 w-4 shrink-0" />
+                  <span className="student-news-label">Bảng tin</span>
+                </button>
                 <Suspense fallback={null}><StudentLeaveRequestsButton key={`${activeStudentProfile?.id}/${currentSchoolYear}`} student={activeStudentProfile} currentSchoolYear={currentSchoolYear} disabled={activeStudentIsReadOnly} /></Suspense>
-                <button type="button" onClick={() => { setShowStudentMailbox(true); fetchStudentMailbox(); }} className="relative flex h-9 w-9 items-center justify-center rounded-full border border-blue-100 bg-blue-50 text-blue-700 shadow-sm transition-colors hover:bg-blue-100" title="Hộp thư của em">
+                <button type="button" onClick={() => { setShowStudentMailbox(true); fetchStudentMailbox(); }} className="student-mailbox-trigger relative flex h-9 w-9 items-center justify-center rounded-full border border-blue-100 bg-blue-50 text-blue-700 shadow-sm transition-colors hover:bg-blue-100" title="Hộp thư của em" aria-label="Hộp thư của em">
                   <Bell className="h-4.5 w-4.5" />
                   {studentMailboxUnreadCount > 0 && (
                     <span className="absolute -right-1 -top-1 flex min-h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[8px] font-black text-white shadow">
@@ -8256,12 +8234,42 @@ ${lessonBlocks}`;
               </>
             ) : null}
             <PwaInstallButton compact />
-            {!mobileTeacher && <button onClick={handleLogout} className="text-[10px] sm:text-xs font-black text-slate-400 hover:text-rose-500 transition-colors uppercase tracking-widest">Thoát</button>}
+            {!mobileTeacher && <button onClick={handleLogout} aria-label="Đăng xuất" title="Đăng xuất" className="student-logout-trigger inline-flex items-center justify-center gap-1 rounded-full border border-slate-200 bg-white/90 px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold text-slate-600 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 transition-colors"><LogOut className="h-3.5 w-3.5 sm:hidden" /><span className="student-logout-label">Thoát</span></button>}
           </TeacherHeaderActions>
         </div>
       </header>}
 
       {conversationDialog}
+      {showStudentNewsDrawer && role === 'student' && (
+        <div className="fixed inset-0 z-[205] flex items-center justify-center bg-slate-950/55 p-2 backdrop-blur-sm sm:p-5" role="dialog" aria-modal="true" aria-label="Bảng tin và thời khóa biểu">
+          <div className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/30 bg-white shadow-2xl sm:rounded-3xl">
+            <div className="flex items-center justify-between gap-3 border-b border-blue-100 bg-blue-50 px-4 py-3 sm:px-5 sm:py-4">
+              <div className="min-w-0">
+                <h3 className="flex items-center gap-2 text-base font-black uppercase text-blue-950 sm:text-lg"><Newspaper className="h-5 w-5 text-blue-600" /> Bảng tin & Thời khóa biểu</h3>
+                <p className="mt-0.5 truncate text-[11px] font-bold text-blue-700/80">Thông báo nhà trường và lịch học của cơ sở đang học</p>
+              </div>
+              <button type="button" onClick={() => setShowStudentNewsDrawer(false)} aria-label="Đóng bảng tin" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-rose-500 text-white shadow-sm hover:bg-rose-600">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto bg-slate-50/60 p-2 sm:p-3">
+              {homepageNewsList.length > 0 ? (
+                <div className="overflow-hidden rounded-xl border border-slate-200/80 bg-white">
+                  <MobileNewsList
+                    items={homepageNewsList}
+                    onOpen={item => {
+                      setShowStudentNewsDrawer(false);
+                      setViewingNews(item);
+                    }}
+                  />
+                </div>
+              ) : (
+                <p className="p-6 text-center text-sm font-semibold text-slate-500">Hiện chưa có bản tin hoặc thời khóa biểu mới.</p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
       {showStudentMailbox && role === 'student' && (
         <div className="fixed inset-0 z-[220] flex items-center justify-center bg-slate-950/55 p-2 backdrop-blur-sm sm:p-5">
           <div className="flex h-[min(760px,94dvh)] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/30 bg-white shadow-2xl sm:rounded-3xl">
@@ -8271,15 +8279,15 @@ ${lessonBlocks}`;
                 <p className="mt-0.5 truncate text-[10px] font-bold text-blue-600 sm:text-xs">{activeStudentProfile?.fullName || currentStudent?.fullName || 'Học sinh'} · {studentMailboxUnreadCount} thư chưa đọc</p>
               </div>
               <div className="flex shrink-0 gap-2">
-                <button type="button" onClick={() => fetchStudentMailbox()} className="flex h-9 w-9 items-center justify-center rounded-full border border-blue-100 bg-white text-blue-600" title="Tải lại"><RefreshCw className={`h-4 w-4 ${isLoadingStudentMailbox ? 'animate-spin' : ''}`} /></button>
-                <button type="button" onClick={() => { setShowStudentMailbox(false); setSelectedStudentMailboxMessage(null); }} className="flex h-9 w-9 items-center justify-center rounded-full bg-rose-500 text-white" title="Đóng"><X className="h-4 w-4" /></button>
+                <button type="button" onClick={() => fetchStudentMailbox()} className="flex h-10 w-10 items-center justify-center rounded-full border border-blue-100 bg-white text-blue-600" title="Tải lại" aria-label="Tải lại hộp thư"><RefreshCw className={`h-4 w-4 ${isLoadingStudentMailbox ? 'animate-spin' : ''}`} /></button>
+                <button type="button" onClick={() => { setShowStudentMailbox(false); setSelectedStudentMailboxMessage(null); }} className="flex h-10 w-10 items-center justify-center rounded-full bg-rose-500 text-white" title="Đóng" aria-label="Đóng hộp thư"><X className="h-4 w-4" /></button>
               </div>
             </div>
-            <button type="button" onClick={() => openConversations()} className="flex shrink-0 items-center justify-center gap-2 border-b border-blue-100 bg-white px-3 py-3 text-sm font-semibold text-blue-700 hover:bg-blue-50">
+            <button type="button" onClick={() => openConversations()} className="flex min-h-[44px] shrink-0 items-center justify-center gap-2 border-b border-blue-100 bg-white px-3 py-2.5 text-sm font-semibold text-blue-700 hover:bg-blue-50">
               <Mail className="h-4 w-4" /> Nhắn admin {conversationInbox.unreadCount > 0 && <span className="rounded-full bg-rose-500 px-2 py-0.5 text-xs text-white">Có trả lời mới</span>}
             </button>
             <div className="grid min-h-0 flex-1 sm:grid-cols-[minmax(280px,38%)_1fr]">
-              <div className="min-h-0 overflow-y-auto border-b border-slate-100 bg-slate-50/70 p-2 sm:border-b-0 sm:border-r sm:p-3">
+              <div className={`${selectedStudentMailboxMessage ? 'hidden sm:block' : 'block'} min-h-0 overflow-y-auto border-b border-slate-100 bg-slate-50/70 p-2 sm:border-b-0 sm:border-r sm:p-3`}>
                 {isLoadingStudentMailbox && studentMailboxItems.length === 0 ? (
                   <div className="flex h-full items-center justify-center gap-2 text-sm font-bold text-slate-400"><Loader2 className="h-5 w-5 animate-spin" /> Đang tải hộp thư...</div>
                 ) : studentMailboxItems.length === 0 ? (
@@ -8299,18 +8307,21 @@ ${lessonBlocks}`;
                   </button>
                 ))}
               </div>
-              <div className="min-h-0 overflow-y-auto bg-white p-4 sm:p-6">
+              <div className={`${selectedStudentMailboxMessage ? 'block' : 'hidden sm:block'} min-h-0 overflow-y-auto bg-white p-4 sm:p-6`}>
                 {selectedStudentMailboxMessage ? (
                   <div>
+                    <button type="button" onClick={() => setSelectedStudentMailboxMessage(null)} className="mb-3 inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 sm:hidden">
+                      <ArrowLeft className="h-4 w-4" /> Danh sách thư
+                    </button>
                     <div className="mb-4 border-b border-slate-100 pb-4">
                       <div className="text-[10px] font-black uppercase text-blue-600">{selectedStudentMailboxMessage.source === 'admin' ? `Thư từ ${selectedStudentMailboxMessage.sender || 'Admin'}` : 'Thông báo tự động'}</div>
                       <h4 className="mt-1 text-lg font-black text-slate-900 sm:text-2xl">{selectedStudentMailboxMessage.title}</h4>
                       <div className="mt-2 text-[10px] font-bold text-slate-400">{selectedStudentMailboxMessage.createdAt ? new Date(selectedStudentMailboxMessage.createdAt).toLocaleString('vi-VN') : ''}</div>
                     </div>
                     <StudentEssayMessage key={selectedStudentMailboxMessage.id} message={selectedStudentMailboxMessage}/>
-                    {selectedStudentMailboxMessage.source === 'admin' && <button type="button" onClick={() => openConversations(selectedStudentMailboxMessage)} className="mt-4 inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white"><Mail className="h-4 w-4" />Trả lời admin</button>}
+                    {selectedStudentMailboxMessage.source === 'admin' && <button type="button" onClick={() => openConversations(selectedStudentMailboxMessage)} className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white"><Mail className="h-4 w-4" />Trả lời admin</button>}
                     {selectedStudentMailboxMessage.source === 'auto' && selectedStudentMailboxMessage.targetGrade && (
-                      <button type="button" onClick={() => { openStudentMailboxMessage(selectedStudentMailboxMessage); setShowStudentMailbox(false); }} className="mt-5 inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-xs font-black uppercase text-white shadow-sm">
+                      <button type="button" onClick={() => navigateToMailboxMessageTarget(selectedStudentMailboxMessage)} className="mt-5 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-xs font-black uppercase text-white shadow-sm">
                         <BookOpen className="h-4 w-4" /> Mở nội dung
                       </button>
                     )}
@@ -8329,7 +8340,7 @@ ${lessonBlocks}`;
       
       <main className="learning-main max-w-6xl mx-auto px-4 py-4 sm:py-8 flex-1 w-full relative z-10 flex flex-col">
         {role==='student' && activeStudentProfile?.intakeOnly ? <section className="rounded-xl border border-blue-200 bg-white p-5"><h2 className="text-lg font-bold text-blue-900">Bổ sung hồ sơ học sinh</h2><p className="my-3 text-sm leading-relaxed">Chào {activeStudentProfile.fullName}. Hệ thống đang tiếp nhận hồ sơ bổ sung riêng trong lúc dữ liệu chính tạm chạm hạn mức. Thông tin em gửi sẽ chờ nhà trường đối chiếu và cập nhật.</p><button type="button" className="rounded-lg bg-blue-600 px-4 py-3 text-white" onClick={()=>setShowStudentProfileModal(true)}>Mở biểu mẫu hồ sơ</button></section> : <>
-        {role === 'student' && loginRole !== 'teacher' && <div className="student-mobile-updates mb-2 sm:hidden"><HomeUpdateTicker items={combinedFeedSorted} onOpen={openHomepageFeedItem} grade={activeStudentGrade} error={learningUpdates.error} /></div>}
+        {role === 'student' && loginRole !== 'teacher' && !selectedLesson && <div className="student-mobile-updates mb-2 sm:hidden"><HomeUpdateTicker items={combinedFeedSorted} onOpen={openHomepageFeedItem} grade={activeStudentGrade} error={learningUpdates.error} /></div>}
         {!compactTeacherLesson && !mobileTeacher && learningNavigation}
         
         {role && !selectedLesson && !selectedSubject && (
@@ -8513,9 +8524,10 @@ ${lessonBlocks}`;
               </div>
             </div>
 
-            <div className="lesson-card bg-white/95 rounded-2xl sm:rounded-[2.5rem] shadow-2xl border border-white/60 overflow-hidden">
+            <div data-loading={isLoadingNote || undefined} className="lesson-card bg-white/95 rounded-2xl sm:rounded-[2.5rem] shadow-2xl border border-white/60 overflow-hidden">
               {role === 'teacher' && isAdmin && <LessonDeliveryPanel admin delivery={lessonDelivery} />}
-              {role === 'student' && noteReadError && <p role="alert" className="m-3 text-sm text-orange-700">{noteReadError} Mở Tùy chọn để tải lại.</p>}
+              {noteReadError && <p role="alert" className="m-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900">{noteReadError}{role === 'student' ? ' Mở Tùy chọn để tải lại.' : ''}</p>}
+              {role !== 'teacher' && isLoadingNote && <div role="status" className="flex items-center justify-center gap-2 p-8 text-sm font-semibold text-blue-700"><Loader2 className="h-4 w-4 animate-spin" /> Đang tải bài học…</div>}
               {role === 'teacher' && <LessonToolbar key={noteId} teacher layout={lessonLayout}
                 deliveryStatus={!isAdmin && <LessonDeliveryPanel compact delivery={lessonDelivery} />}
                 mathEnabled={lessonMathEnabled} onDelete={requestDeleteLesson}
@@ -8740,39 +8752,37 @@ ${lessonBlocks}`;
                       )}
                       <div className="space-y-2.5">
                         {shuffledSelfQuizQuestions.map((q, qIndex) => (
-                          <div key={q.id} className="student-quiz-question bg-white border border-slate-200 rounded-2xl p-3 shadow-sm">
-                            <div className="flex gap-2.5">
-                              <div className="w-7 h-7 rounded-lg bg-rose-50 text-rose-700 font-black text-xs flex items-center justify-center flex-shrink-0 border border-rose-100">{qIndex + 1}</div>
-                              <div className="flex-1 min-w-0">
-                                <div className="student-quiz-question-text font-black text-slate-800 text-sm whitespace-pre-wrap leading-snug">{q.text}</div>
-                                <div className="mt-2 grid grid-cols-1 gap-1.5">
-                                  {q.displayOptions.map((opt, optIndex) => {
-                                    const checked = studentQuizAnswers[q.id] === opt.id;
-                                    const submitted = studentSelfQuizSubmitted || activeStudentIsReadOnly;
-                                    const showCorrection = !SERVER_QUIZ_ENABLED && (submitted || !!studentQuizResult?.needsRetake);
-                                    const isCorrectOption = opt.id === q.correctOptionId;
-                                    const isWrongSelection = showCorrection && checked && !isCorrectOption;
-                                    const label = String.fromCharCode(65 + optIndex);
-                                    return (
-                                      <label key={opt.id} className={`student-quiz-option flex items-start gap-2 rounded-xl border px-2.5 py-2 transition-all ${isCorrectOption && showCorrection ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : isWrongSelection ? 'bg-rose-50 border-rose-300 text-rose-900' : checked ? 'bg-rose-50 border-rose-300 text-rose-900' : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-rose-50'} ${submitted ? 'cursor-default' : 'cursor-pointer'}`}>
-                                        <input type="radio" name={`student-${q.id}`} checked={checked} disabled={submitted} onChange={() => { setStudentQuizAnswers(prev => ({ ...prev, [q.id]: opt.id })); if (studentQuizResult?.needsRetake) setStudentQuizResult(null); if (studentQuizWarning) setStudentQuizWarning(''); }} className="mt-1 h-3.5 w-3.5" />
-                                        <span className="font-black text-[11px] bg-white border border-slate-200 rounded-md w-6 h-6 flex items-center justify-center flex-shrink-0">{label}</span>
-                                        <span className="student-quiz-answer-text text-sm font-bold whitespace-pre-wrap flex-1 leading-snug">{opt.text}</span>
-                                        {submitted && isCorrectOption && <span className="text-[10px] font-black text-emerald-700 uppercase">Đúng</span>}
-                                        {isWrongSelection && <span className="text-[10px] font-black text-rose-700 uppercase">Sai</span>}
-                                      </label>
-                                    );
-                                  })}
-                                </div>
-                              </div>
+                          <div key={q.id} className="student-quiz-question bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 shadow-sm">
+                            <div className="flex items-start gap-2">
+                              <span className="mt-0.5 inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-md border border-rose-100 bg-rose-50 px-1.5 text-xs font-black text-rose-700">{qIndex + 1}</span>
+                              <div className="student-quiz-question-text flex-1 min-w-0 font-black text-slate-800 text-sm sm:text-base whitespace-pre-wrap leading-snug">{q.text}</div>
+                            </div>
+                            <div className="mt-2.5 grid grid-cols-1 gap-2">
+                              {q.displayOptions.map((opt, optIndex) => {
+                                const checked = studentQuizAnswers[q.id] === opt.id;
+                                const submitted = studentSelfQuizSubmitted || activeStudentIsReadOnly;
+                                const showCorrection = !SERVER_QUIZ_ENABLED && (submitted || !!studentQuizResult?.needsRetake);
+                                const isCorrectOption = opt.id === q.correctOptionId;
+                                const isWrongSelection = showCorrection && checked && !isCorrectOption;
+                                const label = String.fromCharCode(65 + optIndex);
+                                return (
+                                  <label key={opt.id} className={`student-quiz-option flex items-start gap-2.5 rounded-xl border px-3 py-2.5 transition-all ${isCorrectOption && showCorrection ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : isWrongSelection ? 'bg-rose-50 border-rose-300 text-rose-900' : checked ? 'bg-rose-50 border-rose-300 text-rose-900' : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-rose-50'} ${submitted ? 'cursor-default' : 'cursor-pointer'}`}>
+                                    <input type="radio" name={`student-${q.id}`} checked={checked} disabled={submitted} onChange={() => { setStudentQuizAnswers(prev => ({ ...prev, [q.id]: opt.id })); if (studentQuizResult?.needsRetake) setStudentQuizResult(null); if (studentQuizWarning) setStudentQuizWarning(''); }} className="mt-1 h-4 w-4 shrink-0 accent-rose-600" />
+                                    <span className="font-black text-xs bg-white border border-slate-200 rounded-md w-6 h-6 flex items-center justify-center flex-shrink-0">{label}</span>
+                                    <span className="student-quiz-answer-text text-sm font-bold whitespace-pre-wrap flex-1 min-w-0 leading-snug">{opt.text}</span>
+                                    {submitted && isCorrectOption && <span className="text-[10px] font-black text-emerald-700 uppercase">Đúng</span>}
+                                    {isWrongSelection && <span className="text-[10px] font-black text-rose-700 uppercase">Sai</span>}
+                                  </label>
+                                );
+                              })}
                             </div>
                           </div>
                         ))}
                       </div>
                       <div className="flex flex-col sm:flex-row gap-2 justify-end">
-                        <button type="button" onClick={handleSubmitSelfQuiz} disabled={isSubmittingSelfQuiz || studentSelfQuizSubmitted || !canWriteCurrentSchoolYear || activeStudentIsReadOnly} className="px-4 py-2.5 bg-rose-600 text-white rounded-xl text-xs font-black uppercase shadow-md flex items-center justify-center gap-2 disabled:opacity-50">
+                        <button type="button" onClick={handleSubmitSelfQuiz} disabled={isSubmittingSelfQuiz || studentSelfQuizSubmitted || !canWriteCurrentSchoolYear || activeStudentIsReadOnly} className="w-full sm:w-auto min-h-[48px] px-5 py-3 bg-rose-600 text-white rounded-xl text-xs sm:text-sm font-black uppercase shadow-md flex items-center justify-center gap-2 disabled:opacity-50">
                           {isSubmittingSelfQuiz ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-                          {activeStudentIsReadOnly ? 'Chỉ xem' : (!canWriteCurrentSchoolYear ? 'Năm học đã khóa' : (studentSelfQuizSubmitted ? 'Đã nộp trắc nghiệm' : 'Nộp trắc nghiệm'))}
+                          {activeStudentIsReadOnly ? 'Chỉ xem' : (!canWriteCurrentSchoolYear ? 'Năm học đã khóa' : (studentSelfQuizSubmitted ? 'Đã nộp trắc nghiệm' : `Nộp trắc nghiệm (${studentAnsweredSelfQuizCount}/${activeSelfQuizQuestionCount} câu)`))}
                         </button>
                       </div>
                       {studentEssayText && (
@@ -9087,44 +9097,23 @@ ${lessonBlocks}`;
                        <input ref={studentSubmitNameRef} type="text" placeholder="Nhập họ tên..." value={studentName} onChange={(e) => setStudentName(e.target.value)} disabled={studentEssaySubmitted || activeStudentIsReadOnly} className="w-full bg-slate-50 border border-slate-200 px-4 py-3 sm:px-5 sm:py-4 rounded-xl focus:outline-none focus:ring-4 focus:ring-sky-50 focus:border-sky-300 font-bold text-sm sm:text-lg text-slate-800 transition-all disabled:opacity-60" />
                     </div>
                     <div>
-                       <label className="block text-[10px] sm:text-xs font-black text-slate-400 uppercase tracking-widest mb-2">Chọn tệp tin hoặc hình ảnh bài làm:</label>
-                       <div className="relative">
-                          <label htmlFor="student-file-upload" onPointerDown={markSubmissionFilePickerActive} onClick={markSubmissionFilePickerActive} className={`flex items-center justify-between gap-3 w-full border border-dashed border-sky-300 bg-sky-50/60 hover:bg-sky-50 px-4 py-3 sm:px-5 sm:py-4 rounded-xl transition-colors ${studentEssaySubmitted ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}>
-                              <Download className="w-5 h-5 text-sky-500 shrink-0"/>
-                              <span className="text-xs sm:text-sm font-black text-sky-800 text-left min-w-0 flex-1 truncate">{submissionFile ? submissionFile.name : "Nhấp vào đây để chọn tệp"}</span>
-                              <span className="hidden sm:inline text-[10px] text-slate-400 font-black uppercase tracking-wider whitespace-nowrap">JPG, PNG, WebP, PDF (tối đa 20 MB)</span>
-                          </label>
-                          <input id="student-file-upload" type="file" accept={STUDENT_UPLOAD_ACCEPT} className="hidden" disabled={studentEssaySubmitted || activeStudentIsReadOnly} onClick={markSubmissionFilePickerActive} onChange={(e) => { handleSelectSubmissionFile(e.target.files?.[0]); e.target.value = null; }} />
-                       </div>
-                       {submissionFile && (
-                          <div className="mt-3 rounded-2xl border border-emerald-100 bg-emerald-50 p-3 space-y-3">
-                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-emerald-900 font-black">
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                                  <span className="text-xs sm:text-base truncate w-full text-left">DA CHON TEP: <span className="text-emerald-600">{submissionFile.name}</span></span>
-                                </div>
-                                <div className="flex flex-wrap gap-2">
-                                  {submissionPreviewUrl && <a href={submissionPreviewUrl} target="_blank" rel="noopener noreferrer" className="px-3 py-2 rounded-xl bg-white border border-emerald-100 text-emerald-700 text-[10px] font-black uppercase flex items-center gap-1.5"><Eye className="w-3.5 h-3.5" /> Mo xem</a>}
-                                  <button type="button" onClick={clearSubmissionFile} className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-100 text-rose-600 text-[10px] font-black uppercase flex items-center gap-1.5 hover:bg-rose-600 hover:text-white"><Trash2 className="w-3.5 h-3.5" /> Xoa chon lai</button>
-                                </div>
-                             </div>
-                             {submissionPreviewUrl && submissionFile.type?.startsWith('image/') && (
-                               <img src={submissionPreviewUrl} alt="Xem lai bai lam vua chon" className="max-h-[360px] w-full rounded-xl border border-emerald-100 bg-white object-contain" />
-                             )}
-                             {submissionPreviewUrl && submissionFile.type === 'application/pdf' && (
-                               <iframe src={submissionPreviewUrl} title="Xem lai bai lam PDF" className="h-[360px] w-full rounded-xl border border-emerald-100 bg-white" />
-                             )}
-                             {!submissionFile.type?.startsWith('image/') && submissionFile.type !== 'application/pdf' && (
-                               <div className="rounded-xl border border-emerald-100 bg-white px-3 py-2 text-[11px] font-bold text-slate-600">Neu la Word hoac tep khac, bam Mo xem de kiem tra dung tep truoc khi nop.</div>
-                             )}
-                          </div>
-                       )}
+                       <label className="block text-[10px] sm:text-xs font-black text-slate-400 uppercase tracking-widest mb-2">Chụp ảnh các trang vở hoặc chọn tệp PDF:</label>
+                       <StudentEssayUploadBox
+                         pages={submissionPages}
+                         disabled={studentEssaySubmitted || activeStudentIsReadOnly || isSubmittingWork}
+                         onMarkPickerActive={markSubmissionFilePickerActive}
+                         onAddFiles={handleAddSubmissionFiles}
+                         onMovePage={handleMoveSubmissionPage}
+                         onRotatePage={handleRotateSubmissionPage}
+                         onRemovePage={handleRemoveSubmissionPage}
+                         onClearAll={clearSubmissionFile}
+                       />
                     </div>
                     {studentEssaySubmitted && <div className={`p-3 sm:p-4 rounded-xl font-black text-[11px] sm:text-sm text-center ${studentSavedHandwrittenSubmission?.status === 'left_page' ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'}`}>{studentSavedHandwrittenSubmission?.status === 'left_page' ? 'Em đã thoát ra ngoài nên bài tự luận đã bị khóa. Hãy báo giáo viên nếu cần mở lại.' : 'Em đã nộp bài tự luận rồi. Mỗi học sinh chỉ nộp 1 lần.'}</div>}
-                    {submissionStatus && <div className={`p-3 sm:p-4 rounded-xl font-black text-[11px] sm:text-sm text-center animate-in slide-in-from-top-2 duration-300 ${submissionStatus.includes('thành công') || submissionStatus.includes('Đã gửi') ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>{submissionStatus}</div>}
+                    {submissionStatus && <div className={`p-3 sm:p-4 rounded-xl font-black text-[11px] sm:text-sm text-center animate-in slide-in-from-top-2 duration-300 ${submissionStatus.includes('thành công') || submissionStatus.includes('Đã gửi') || submissionStatus.includes('Đã nộp') || submissionStatus.includes('Bài đã lưu') || submissionStatus.includes('Đang ') || submissionStatus.includes('Đã thay') || submissionStatus.includes('Đã chuyển') ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>{submissionStatus}</div>}
                     <div className="flex justify-center">
-                       <button onClick={handleStudentSubmit} disabled={isSubmittingWork || studentEssaySubmitted || !canWriteCurrentSchoolYear || activeStudentIsReadOnly} className="w-full px-5 py-3 sm:py-4 bg-sky-600 text-white rounded-xl font-black shadow-md flex items-center justify-center gap-2 hover:bg-sky-700 transition-all active:scale-95 text-xs sm:text-base uppercase tracking-widest disabled:opacity-50">
-                          {activeStudentIsReadOnly ? 'CHỈ XEM' : (!canWriteCurrentSchoolYear ? 'NĂM HỌC ĐÃ KHÓA' : studentEssaySubmitted ? 'ĐÃ NỘP TỰ LUẬN' : isSubmittingWork ? <><Loader2 className="w-5 h-5 animate-spin" /> ĐANG GỬI...</> : 'BẮT ĐẦU NỘP BÀI')}
+                       <button onClick={handleStudentSubmit} disabled={isSubmittingWork || studentEssaySubmitted || !canWriteCurrentSchoolYear || activeStudentIsReadOnly} className="w-full min-h-[48px] px-5 py-3 sm:py-4 bg-sky-600 text-white rounded-xl font-black shadow-md flex items-center justify-center gap-2 hover:bg-sky-700 transition-all active:scale-95 text-xs sm:text-base uppercase tracking-widest disabled:opacity-50">
+                          {activeStudentIsReadOnly ? 'CHỈ XEM' : (!canWriteCurrentSchoolYear ? 'NĂM HỌC ĐÃ KHÓA' : studentEssaySubmitted ? 'ĐÃ NỘP TỰ LUẬN' : isSubmittingWork ? <><Loader2 className="w-5 h-5 animate-spin" /> ĐANG XỬ LÝ & GỬI BÀI...</> : submissionPages.length > 1 ? `GHÉP ${submissionPages.length} TRANG & NỘP BÀI` : 'NỘP BÀI LÀM')}
                        </button>
                     </div>
                  </div>
@@ -9135,12 +9124,12 @@ ${lessonBlocks}`;
         </>}
       </main>
 
-      <LessonNormalizeDialog normalizer={lessonNormalizer} />
+      {role === 'teacher' && <Suspense fallback={null}><LessonNormalizeDialog normalizer={lessonNormalizer} /></Suspense>}
       {role === 'teacher' && showLessonReviewBatch && <Suspense fallback={<div className="pdf-import-backdrop" role="status">Đang mở tạo ôn tập hàng loạt…</div>}><LessonReviewBatchDialog key={lessonPdfScopeKey} context={lessonPdfContext}
         service={lessonReviewBatchService} requestAI={requestLessonReviewBatchAI} onClose={() => setShowLessonReviewBatch(false)} onOpenSaved={openMaterial} /></Suspense>}
       {role === 'teacher' && showLessonPdfImport && <Suspense fallback={<div role="status" className="pdf-import-backdrop">Đang mở công cụ nhập PDF…</div>}><LessonPdfImportDialog key={lessonPdfScopeKey} context={lessonPdfContext}
         requestAI={requestLessonPdfAI} readLessons={lessonPdfService.readLessons} saveLesson={lessonPdfService.saveLesson} onClose={() => setShowLessonPdfImport(false)} /></Suspense>}
-      {showQuickQuizPreview && <QuickQuizPreview content={getCurrentQuizContent() || selfQuizDraftToHtml(selfQuizDraft)} quizData={selfQuizDraft.questions.length ? selfQuizDraft : quizData} deliveryMode={teacherQuizWorkspaceTab === 'publish' ? pendingQuizDeliveryMode : quizDeliveryMode} onClose={() => setShowQuickQuizPreview(false)} />}
+      {showQuickQuizPreview && <Suspense fallback={null}><QuickQuizPreview content={getCurrentQuizContent() || selfQuizDraftToHtml(selfQuizDraft)} quizData={selfQuizDraft.questions.length ? selfQuizDraft : quizData} deliveryMode={teacherQuizWorkspaceTab === 'publish' ? pendingQuizDeliveryMode : quizDeliveryMode} onClose={() => setShowQuickQuizPreview(false)} /></Suspense>}
 
       {showAiModal && (
         <div className="ai-modal fixed inset-0 z-[90] flex items-center justify-center bg-slate-900/70 p-3">
@@ -9168,9 +9157,9 @@ ${lessonBlocks}`;
               {aiToolTab === 'quick' && <button type="button" onClick={handleGenerateAI} disabled={isAiLoading || !aiPrompt.trim()} className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 font-semibold text-white disabled:opacity-50">{isAiLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}{isAiLoading ? 'Đang tạo…' : 'Tạo câu hỏi'}</button>}
               {aiError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{aiError}</p>}
               {aiPurpose === 'quick' && (isAiLoading || aiResponse) && aiReviewStatus && <p role="status" className="rounded-lg bg-indigo-50 p-3 text-sm text-indigo-800">{aiReviewStatus}</p>}
-              <AiQuestionResult response={aiResponse} html={sanitizeHtml(formatAiText(aiResponse))} previewRef={aiResponseContentRef} editable={aiPurpose === 'quick'} count={aiQuestionTemplate} essayCount={aiEssayCount} disabled={isSavingQuiz || isAiLoading} onRepair={() => handleGenerateAI({ repair: true })} onChange={value => { setAiResponse(value); setAiSaveError(''); setAiReviewStatus(''); }} />
+              <Suspense fallback={null}><AiQuestionResult response={aiResponse} html={sanitizeHtml(formatAiText(aiResponse))} previewRef={aiResponseContentRef} editable={aiPurpose === 'quick'} count={aiQuestionTemplate} essayCount={aiEssayCount} disabled={isSavingQuiz || isAiLoading} onRepair={() => handleGenerateAI({ repair: true })} onChange={value => { setAiResponse(value); setAiSaveError(''); setAiReviewStatus(''); }} /></Suspense>
             </div>
-            {aiResponse && <AiQuestionSaveBar saving={isSavingQuiz} disabled={isAiLoading || (aiPurpose === 'quick' && !!prepareAiLessonReview(aiResponse, aiQuestionTemplate, aiEssayCount).error)} error={aiSaveError} onSave={aiPurpose === 'exam' ? appendAiToQuiz : appendAiToQuickQuiz} label={aiPurpose === 'exam' ? 'Dùng đề này' : 'Lưu câu hỏi ôn tập'} />}
+            {aiResponse && <Suspense fallback={null}><AiQuestionSaveBar saving={isSavingQuiz} disabled={isAiLoading || (aiPurpose === 'quick' && !!prepareAiLessonReview(aiResponse, aiQuestionTemplate, aiEssayCount).error)} error={aiSaveError} onSave={aiPurpose === 'exam' ? appendAiToQuiz : appendAiToQuickQuiz} label={aiPurpose === 'exam' ? 'Dùng đề này' : 'Lưu câu hỏi ôn tập'} /></Suspense>}
           </section>
         </div>
       )}
@@ -9199,6 +9188,7 @@ ${lessonBlocks}`;
                 </div>
                 {viewingQuickQuizIssues.length > 0 && <div role="alert" className="mb-4 whitespace-pre-wrap rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{role === 'student' ? 'Bộ câu hỏi có công thức hoặc phương án bị lỗi. Em báo giáo viên kiểm tra lại trước khi làm.' : `Bộ câu hỏi cần sửa hoặc nhập lại từ nội dung gốc trước khi cho học sinh làm:\n${viewingQuickQuizIssues.join('\n')}`}</div>}
                 {role === 'student' && <input value={studentQuizName} onChange={(e) => setStudentQuizName(e.target.value)} placeholder="Nhập họ tên..." className="mb-4 w-full rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold outline-none focus:border-emerald-400" />}
+                {SERVER_QUIZ_ENABLED && quickServer.loading && !viewingQuickQuizData && <p role="status" className="my-6 flex items-center justify-center gap-2 text-sm font-semibold text-emerald-700"><Loader2 className="h-4 w-4 animate-spin" /> Đang tải câu hỏi ôn tập…</p>}
                 <div className="lesson-review-questions">
                   {viewingQuickQuizQuestions.map((q, qIndex) => (
                     <div key={q.id} className="lesson-review-question">

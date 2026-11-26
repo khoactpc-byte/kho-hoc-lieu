@@ -6,7 +6,7 @@ export default function HomeNewsCard({ news, image = '', fallback = '', fileId =
   const [failedImage, setFailedImage] = useState('');
   const preview = useMemo(() => createNewsPreview(window, news.content), [news.content]);
   return <button type="button" onClick={() => onOpen(news)} className={`home-news-card ${compact ? 'is-compact' : ''}`}>
-    {image && failedImage !== image && <div className="home-news-card-image"><img key={image} src={image} alt={news.title} onError={event => {
+    {image && failedImage !== image && <div className="home-news-card-image"><img key={image} src={image} alt={news.title} loading="lazy" decoding="async" onError={event => {
       const node = event.currentTarget, attempt = Number(node.dataset.attempt || 0);
       if (fileId && attempt === 0) { node.dataset.attempt = '1'; node.src = `https://lh3.googleusercontent.com/d/${fileId}=w1000`; }
       else if (fallback && attempt < 2 && node.src !== fallback) { node.dataset.attempt = '2'; node.src = fallback; }

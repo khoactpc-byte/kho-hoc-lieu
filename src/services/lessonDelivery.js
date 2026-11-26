@@ -81,8 +81,11 @@ export function createLessonDeliveryClient({
         const response = await fetchImpl(ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin', cache: 'no-store', signal: controller.signal, body: JSON.stringify(body) });
         if (!response.ok) {
-          const error = new Error('request_failed');
+          let serverMessage = '';
+          try { const parsed = await response.json(); if (typeof parsed?.error === 'string' && parsed.error.length <= 240) serverMessage = parsed.error; } catch { /* ignore non-JSON body */ }
+          const error = new Error(serverMessage || 'request_failed');
           error.status = response.status;
+          if (serverMessage) error.serverMessage = serverMessage;
           throw error;
         }
         return response.json();

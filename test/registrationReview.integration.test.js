@@ -133,8 +133,8 @@ test('registration review refreshes duplicate checks, preserves existing Sheet r
     assert.equal(saved[0].input.fullName, 'Trần Văn Chi');
     assert.equal(saved[0].input.schoolYear, '2026-2027');
     assert.equal(saved[0].options.createOnly, true);
-    assert.ok(requests.some(item => item.registrationAction === 'syncStudent' && item.params.fullName === 'Trần Văn Chi'));
-    assert.ok(requests.some(item => item.registrationAction === 'markExistingRegistration' && item.params.identityCode === '095201094269'));
+    assert.equal(requests.some(item => item.registrationAction === 'syncStudent' || item.registrationAction === 'markExistingRegistration'), false, 'approval only saves on Web');
+    assert.equal(saved[0].options.registration.identityCode, '095201094269', 'the durable job keeps registration details for later Sheet confirmation');
     assert.equal(row('Trần Văn Chi'), undefined);
     assert.ok(row('Lê Thị Bình'));
     assert.deepEqual(reminderDecisions.map(item => Number(item.rowNumber)), [2, 4], 'only confirmed decisions reduce the reminder');
@@ -147,19 +147,13 @@ test('registration review refreshes duplicate checks, preserves existing Sheet r
     for (const item of rows()) assert.equal(item.children.length, windowObject.document.querySelectorAll('thead th').length);
     failSync = true;
     await click(button('Lê Thị Bình', 'Đồng ý'));
-    assert.ok(row('Lê Thị Bình'), 'failed sync remains available for retry');
-    assert.deepEqual(reminderDecisions.map(item => Number(item.rowNumber)), [2, 4], 'failed sync does not hide pending work');
-
+    assert.equal(row('Lê Thị Bình'), undefined, 'Sheet outage does not block a saved approval');
+    assert.deepEqual(reminderDecisions.map(item => Number(item.rowNumber)), [2, 4, 3]);
+    assert.match(notices.at(-1)[0], /Đã duyệt 1\/1 hồ sơ trên Web; chờ đồng bộ sang Sheet/);
     const pendingStudent = [...stored.values()].find(item => item.student.fullName === 'Lê Thị Bình').student;
-    await renderStudents([existing, { ...pendingStudent, sheetSync: { ...pendingStudent.sheetSync, status: 'failed' } }]);
-    assert.match(row('Lê Thị Bình').textContent, /Chờ đồng bộ Sheet/);
-    assert.equal(button('Lê Thị Bình', 'Cập nhật/Đã có'), undefined, 'unfinished approvals must finish syncing instead of only marking the row processed');
-    assert.equal(button('Lê Thị Bình', 'Đồng ý').disabled, false, 'a saved registration with unfinished Sheet sync must remain retryable');
-    assert.ok(pageButton('Duyệt tất cả (1)'));
-    failSync = false;
-    await click(button('Lê Thị Bình', 'Đồng ý'));
-    assert.equal(row('Lê Thị Bình'), undefined);
-    assert.equal(saved.at(-1).options.id, pendingStudent.id, 'retry must reuse the original student record');
+    assert.equal(pendingStudent.sheetSync.status, 'pending');
+    await renderStudents([existing, pendingStudent]);
+    assert.ok(pageButton('Đồng bộ sang Sheet (1)'), 'saved registration is retried through the common Sheet queue');
 
     const savesBeforeReconciliation = saved.length;
     const deletionsBeforeReconciliation = requests.filter(item => item.registrationAction === 'deleteRegistration').length;

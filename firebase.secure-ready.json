@@ -2,5 +2,9 @@
   "firestore": {
     "rules": "firestore.rules.secure-ready",
     "indexes": "firestore.indexes.secure-ready.json"
+  },
+  "emulators": {
+    "firestore": { "host": "127.0.0.1", "port": 8185 },
+    "ui": { "enabled": false }
   }
 }

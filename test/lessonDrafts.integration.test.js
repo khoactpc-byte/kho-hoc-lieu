@@ -27,13 +27,26 @@ test('lesson saving targets the captured document, preserves metadata and refuse
           : 'export const db={}; export const appId="offline";', loader: 'js' }));
       } }] });
     const { saveLessonDraft } = await import(pathToFileURL(outfile));
-    const draft = { noteId: 'noteA', authorId: 'teacher', draftKey: 'local-only', baseContent: 'old A', content: 'new A' };
+    const draft = { noteId: 'noteA', authorId: 'teacher', draftKey: 'local-only', baseContent: 'old A', content: 'new A',
+      layoutMode: 'double', baseLayoutMode: 'auto',
+      schoolYear: '2026-2027', schoolCode: 'NAN', grade: '7', subject: 'Toán', lesson: '1' };
     await saveLessonDraft(draft);
     assert.equal(documents.get('noteA').content, 'new A');
+    assert.equal(documents.get('noteA').layoutMode, 'double');
     assert.equal(documents.get('noteA').title, 'Keep this title');
     assert.equal(documents.get('noteB').content, 'B');
     assert.equal(Object.hasOwn(documents.get('noteA'), 'baseContent'), false);
+    assert.equal(Object.hasOwn(documents.get('noteA'), 'baseLayoutMode'), false);
     assert.equal(Object.hasOwn(documents.get('noteA'), 'draftKey'), false);
+    assert.equal(documents.get('note-noteA').updatedAt, documents.get('noteA').updatedAt);
+    assert.equal(Object.hasOwn(documents.get('note-noteA'), 'content'), false);
+    await saveLessonDraft({ ...draft, noteId: 'noteB', baseContent: 'B', content: 'B', layoutMode: 'single' });
+    assert.equal(documents.get('noteB').layoutMode, 'single');
+    assert.equal(documents.get('noteA').layoutMode, 'double', 'another week keeps its own persisted layout');
+    documents.set('noteA', { ...documents.get('noteA'), layoutMode: 'single' });
+    await assert.rejects(saveLessonDraft({ ...draft, baseContent: 'new A', baseLayoutMode: 'double', layoutMode: 'auto' }), /Bố cục bài học vừa/);
+    assert.equal(documents.get('noteA').layoutMode, 'single', 'a concurrent layout edit must not be overwritten');
+    await assert.rejects(saveLessonDraft({ ...draft, layoutMode: 'invalid' }), /không hợp lệ/);
     documents.set('noteA', { content: 'Other teacher change' });
     await assert.rejects(saveLessonDraft({ ...draft, content: 'my pending draft' }), /vừa được người khác sửa/);
     assert.equal(documents.get('noteA').content, 'Other teacher change');

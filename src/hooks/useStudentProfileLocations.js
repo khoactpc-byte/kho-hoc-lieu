@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { sharedStudentProfileLocationDirectory } from '../services/studentProfileLocations';
 import { buildStudentProfileProvinceOptions, STUDENT_PROFILE_ADDRESS_GROUPS, studentProfileProvinceLabel } from '../utils/studentProfileProvinces';
 
@@ -23,9 +23,11 @@ export default function useStudentProfileLocations(enabled, draft = {}) {
     return () => { active = false; };
   }, [enabled, revision]);
 
-  const targetsKey = JSON.stringify([...new Set(STUDENT_PROFILE_ADDRESS_GROUPS
-    .filter(group => draft?.[group.province])
-    .map(group => `${group.kind}:${studentProfileProvinceLabel(draft[group.province])}`))]);
+  const targetsKey = enabled
+    ? JSON.stringify([...new Set(STUDENT_PROFILE_ADDRESS_GROUPS
+      .filter(group => draft?.[group.province])
+      .map(group => `${group.kind}:${studentProfileProvinceLabel(draft[group.province])}`))])
+    : '[]';
   useEffect(() => {
     if (!enabled || !bootstrap) return;
     let active = true;
@@ -42,22 +44,32 @@ export default function useStudentProfileLocations(enabled, draft = {}) {
     return () => { active = false; };
   }, [enabled, bootstrap, targetsKey, revision]);
 
-  const provinceOptions = buildStudentProfileProvinceOptions(bootstrap || {});
-  const fields = {};
-  for (const group of STUDENT_PROFILE_ADDRESS_GROUPS) {
-    const province = draft?.[group.province] || '';
-    const entry = entries[`${group.kind}:${studentProfileProvinceLabel(province)}`];
-    const data = entry?.status === 'ready' ? entry.data : null;
-    const choices = provinceOptions[group.province] || [];
-    const error = province && entry?.status === 'error' ? entry.error : '';
-    fields[group.province] = { choices, disabled: status !== 'ready', placeholder: status === 'error' ? 'Chưa tải được danh mục' : status !== 'ready' ? 'Đang tải danh mục…' : 'Chọn tỉnh / thành phố', error: status === 'error' ? 'Chưa tải được danh mục tỉnh/thành phố.' : '', retry };
-    if (group.district) {
-      fields[group.district] = { choices: (data?.districts || []).map(value => ({ value, label: value })), disabled: !data, placeholder: !province ? 'Chọn tỉnh trước' : error ? 'Chưa tải được danh mục' : !data ? 'Đang tải huyện…' : 'Chọn quận / huyện', error, retry };
+  const provinceOptions = useMemo(
+    () => (enabled && bootstrap ? buildStudentProfileProvinceOptions(bootstrap) : buildStudentProfileProvinceOptions({})),
+    [enabled, bootstrap]
+  );
+  const addressSignature = enabled
+    ? STUDENT_PROFILE_ADDRESS_GROUPS.map(group => `${draft?.[group.province] || ''}|${group.district ? draft?.[group.district] || '' : ''}`).join(';;')
+    : '';
+  const fields = useMemo(() => {
+    const result = {};
+    for (const group of STUDENT_PROFILE_ADDRESS_GROUPS) {
+      const province = enabled ? (draft?.[group.province] || '') : '';
+      const entry = province ? entries[`${group.kind}:${studentProfileProvinceLabel(province)}`] : null;
+      const data = entry?.status === 'ready' ? entry.data : null;
+      const choices = provinceOptions[group.province] || [];
+      const error = province && entry?.status === 'error' ? entry.error : '';
+      result[group.province] = { choices, disabled: status !== 'ready', placeholder: status === 'error' ? 'Chưa tải được danh mục' : status !== 'ready' ? 'Đang tải danh mục…' : 'Chọn tỉnh / thành phố', error: status === 'error' ? 'Chưa tải được danh mục tỉnh/thành phố.' : '', retry };
+      if (group.district) {
+        result[group.district] = { choices: (data?.districts || []).map(value => ({ value, label: value })), disabled: !data, placeholder: !province ? 'Chọn tỉnh trước' : error ? 'Chưa tải được danh mục' : !data ? 'Đang tải huyện…' : 'Chọn quận / huyện', error, retry };
+      }
+      const district = enabled && group.district ? (draft?.[group.district] || '') : '';
+      const districtValid = !group.district || Boolean(data?.districts.includes(district));
+      const wards = !data || !districtValid ? [] : group.district ? data.communesByDistrict[`${data.province}|||${district}`] || [] : data.items;
+      const communeless = Boolean(group.district && data && districtValid && wards.length === 0);
+      result[group.ward] = { choices: wards.map(value => ({ value, label: value })), disabled: !data || !districtValid || communeless, placeholder: !province ? 'Chọn tỉnh trước' : group.district && !districtValid ? 'Chọn huyện trước' : error ? 'Chưa tải được danh mục' : !data ? 'Đang tải xã…' : communeless ? 'Huyện đảo không có xã' : 'Chọn xã / phường', error: group.district ? '' : error, retry };
     }
-    const district = draft?.[group.district] || '';
-    const districtValid = !group.district || data?.districts.includes(district);
-    const wards = !data || !districtValid ? [] : group.district ? data.communesByDistrict[`${data.province}|||${district}`] || [] : data.items;
-    fields[group.ward] = { choices: wards.map(value => ({ value, label: value })), disabled: !data || !districtValid, placeholder: !province ? 'Chọn tỉnh trước' : group.district && !districtValid ? 'Chọn huyện trước' : error ? 'Chưa tải được danh mục' : !data ? 'Đang tải xã…' : 'Chọn xã / phường', error: group.district ? '' : error, retry };
-  }
+    return result;
+  }, [enabled, addressSignature, entries, provinceOptions, status, retry]); // eslint-disable-line react-hooks/exhaustive-deps
   return { fields, provinceOptions, status, retry, lookup: directory.current.lookup };
 }

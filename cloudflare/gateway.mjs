@@ -1,7 +1,7 @@
-// Transitional API bridge. Business logic, authorization and background jobs stay
-// on the existing backend. Never place credentials or student records in this file.
+// Cloudflare runtime. Legacy URL paths remain compatible without contacting Netlify.
 import { handleProfileIntake } from './profile-intake.mjs';
-const UPSTREAM = 'https://phocaptmt.netlify.app';
+import { handleCoreData } from './core-api.mjs';
+import { handleBackend } from './backend/api.mjs';
 const LIMITS = Object.freeze({ identity: 12000, session: 12000, 'remember-login': 12000, quiz: 800000, data: 800000,
   system: 800000, 'lesson-sync': 1800000, 'essay-work': 12000, 'essay-file': 12000 });
 const json = (status, data, headers = {}) => new Response(JSON.stringify(data), { status,
@@ -29,10 +29,13 @@ async function readBody(request, max) {
 export function createGateway(fetchImpl = fetch, timeoutMs = 55000) {
   return { async fetch(request, env) {
     const url = new URL(request.url);
+    if(url.pathname==='/.site/core-data')return handleCoreData(request,env,{fetchImpl});
     if(url.pathname==='/.site/profile-intake')return handleProfileIntake(request,env,{fetchImpl});
     if (url.pathname === '/.site/health' && request.method === 'GET') return json(200, {
-      status: 'web-ready', frontend: 'cloudflare-pages', backend: 'existing-netlify-services',
-      dataMode: 'existing-cloud-data', profileIntake:env.PROFILE_INTAKE?'cloudflare-d1':'unconfigured', build: '2026-10-24-live' });
+      status: 'web-ready', frontend: 'cloudflare-pages', backend: 'cloudflare-workers',
+      dataMode: 'cloudflare-core-profiles-attendance-leave', profileIntake:env.PROFILE_INTAKE?'cloudflare-d1':'unconfigured',
+      authentication:env.APPS_SCRIPT_URL && env.APPS_SCRIPT_CLIENT_TOKEN && env.IDENTITY_BRIDGE_TOKEN?'google-direct':'unconfigured',
+      background:env.CLOUDFLARE_BACKGROUND_ENABLED === 'true'?'cloudflare-cron':'disabled', build: '2026-10-30-without-netlify' });
     if (!url.pathname.startsWith('/.netlify/')) {
       if (url.pathname.startsWith('/.site/') || url.pathname === '/_worker.js') return json(404, { error: 'Không tìm thấy.' });
       return env.ASSETS.fetch(request);
@@ -47,29 +50,7 @@ export function createGateway(fetchImpl = fetch, timeoutMs = 55000) {
     let body;
     try { body = await readBody(request, LIMITS[endpoint]); }
     catch (error) { return json(error.status || 400, { error: error.status === 413 ? 'Yêu cầu quá lớn.' : 'Chưa đọc được yêu cầu.' }); }
-    const headers = new Headers({ 'Content-Type': 'application/json', Accept: 'application/json' });
-    const authorization = request.headers.get('authorization');
-    if (authorization) headers.set('Authorization', authorization);
-    const abort = new AbortController(), timer = setTimeout(() => abort.abort(), timeoutMs);
-    const cancel = () => abort.abort();
-    request.signal.addEventListener('abort', cancel, { once: true });
-    try {
-      if (request.signal.aborted) abort.abort();
-      // Exactly one attempt. Retrying a timed-out save can duplicate an action.
-      const response = await fetchImpl(`${UPSTREAM}/.netlify/functions/${endpoint}`, {
-        method: 'POST', headers, body, redirect: 'manual', signal: abort.signal,
-        cf: { cacheTtl: 0, cacheEverything: false } });
-      if (response.status >= 300 && response.status < 400 || !/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') || '')) {
-        await response.body?.cancel(); return json(502, { error: 'Máy chủ chưa phản hồi đúng. Giữ bản nháp để kiểm tra lại.' });
-      }
-      return new Response(response.body, { status: response.status, headers: {
-        'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
-        'X-Content-Type-Options': 'nosniff' } });
-    } catch {
-      return json(abort.signal.aborted ? 504 : 502, { error: 'Chưa xác nhận được kết quả. Giữ bản nháp và kiểm tra trạng thái trước khi thử lại.' });
-    } finally {
-      clearTimeout(timer); request.signal.removeEventListener('abort', cancel);
-    }
+    return handleBackend(request, env, endpoint, body, { fetchImpl, timeoutMs });
   } };
 }
 export default createGateway();

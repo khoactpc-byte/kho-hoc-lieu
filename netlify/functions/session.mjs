@@ -1,8 +1,9 @@
-import { firebaseServer, verifyStaffSession } from '../lib/firebaseServer.mjs';
+import { firebaseServer, verifyStaffSession, verifyStudentSession } from '../lib/firebaseServer.mjs';
 import { sessionRef, SESSION_LEASE_MS, revokeSessionLease } from '../lib/sessionLease.mjs';
 import { extractSchoolYearFromText } from '../../src/utils/schoolYearText.js';
+import { getStudentSchoolCode, normalizeSchoolCode } from '../../src/utils/schoolClasses.js';
 
-export function createSessionHandler({ context = firebaseServer, verifyStaff = verifyStaffSession, now = Date.now } = {}) {
+export function createSessionHandler({ context = firebaseServer, verifyStaff = verifyStaffSession, verifyStudent = verifyStudentSession, now = Date.now } = {}) {
   return async event => {
     const respond = (statusCode, body) => ({ statusCode, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, body: JSON.stringify(body) });
     if (event.httpMethod !== 'POST') return respond(405, { error: 'Chỉ nhận POST.' });
@@ -19,8 +20,11 @@ export function createSessionHandler({ context = firebaseServer, verifyStaff = v
       if (payload.action !== 'renew') return respond(400, { error: 'Thao tác không hợp lệ.' });
       let verified;
       if (actor.role === 'student') {
+        const account = await verifyStudent(payload);
+        if (account.accessCode !== actor.accessCode || (Number(account.accountVersion) || 0) !== (Number(actor.sessionVersion) || 0)) throw new Error('Mật khẩu đã đổi.');
         const profile = (await store.doc(`artifacts/${appId}/public/data/students/${actor.studentId}`).get()).data();
-        if (!profile || profile.status === 'dropped' || profile.accessCode !== actor.accessCode || profile.schoolCode !== actor.schoolCode
+        const profileSchoolCode = normalizeSchoolCode(profile?.schoolCode) || getStudentSchoolCode(profile);
+        if (!profile || profile.status === 'dropped' || profile.accessCode !== actor.accessCode || profileSchoolCode !== actor.schoolCode
           || String(profile.grade || String(profile.className || '').match(/^\d+/)?.[0]) !== actor.grade || extractSchoolYearFromText(profile.schoolYear, '') !== actor.schoolYear) throw new Error('Hồ sơ đã thay đổi.');
       } else {
         verified = await verifyStaff(payload);
@@ -35,7 +39,8 @@ export function createSessionHandler({ context = firebaseServer, verifyStaff = v
         return { sessionExpiresAt: expiresAt, originalExpiresAt: lease.originalExpiresAt };
       });
       return respond(200, result);
-    } catch {
+    } catch (error) {
+      if (error?.status && error.status >= 429) return respond(error.status, { error: error.message || 'Máy chủ tạm gián đoạn. Phiên làm việc vẫn được giữ.' });
       return respond(401, { error: 'Phiên đã hết hạn hoặc hồ sơ/phân công đã thay đổi. Đăng nhập lại.' });
     }
   };

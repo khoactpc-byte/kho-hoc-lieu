@@ -19,6 +19,7 @@ export const normalizeSchoolCode = (value = '') => {
 };
 
 export const getStudentSchoolCode = (student = {}) => {
+  if (!student || typeof student !== 'object') return 'UNKNOWN';
   const explicitValues = [
     student.schoolCode,
     student.campusCode,
@@ -64,6 +65,7 @@ export const getSchoolGrade = (value = '') => String(value || '').match(/(?:^|\D
   || '';
 
 export const getStudentEntryGrade = (student = {}, fallbackSchoolYear = '') => {
+  if (!student || typeof student !== 'object') return '';
   const explicitGrade = getSchoolGrade(
     student.entryGrade || student.enrollmentGrade || student.admissionGrade || ''
   );

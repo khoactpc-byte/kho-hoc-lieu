@@ -132,6 +132,8 @@ test('validated registration writes and reads birth locations in AN/AO/AP withou
   const sheet = { appendRow: row => written.push(row), getLastRow: () => written.length + 1 };
   context.SpreadsheetApp = { openById: () => ({ getSheetByName: () => sheet }), flush() {} };
   context.Session = { getScriptTimeZone: () => 'Asia/Ho_Chi_Minh' };
+  context.registrationDataSheet_ = () => sheet;
+  context.registrationDetailColumnMap_ = () => ({});
   context.Utilities.formatDate = date => date.toISOString();
   context.DriveApp = { getFolderById: () => ({}) };
   context.LockService = { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) };
@@ -165,6 +167,7 @@ async function form(cached) {
     const proxy = new Proxy({}, { get(_target, method) {
       if (method === 'withSuccessHandler') return handler => { success = handler; return proxy; };
       if (method === 'withFailureHandler') return handler => { failure = handler; return proxy; };
+      if (method === 'getRegistrationEthnicities') return () => success({ success: true, items: ['Kinh', 'Hoa'] });
       return (...args) => calls.push({ method, args, resolve: success, reject: failure });
     } });
     return proxy;
@@ -196,6 +199,8 @@ test('registration accepts only the configured year and rechecks it after upload
   context.writeSchoolYearClass_ = (_sheet, _row, year, className) => history.push({ year, className });
   context.hasExistingIdentity_ = () => false;
   context.DriveApp = { getFolderById: () => { uploads++; return {}; } };
+  context.registrationDataSheet_ = () => sheet;
+  context.registrationDetailColumnMap_ = () => ({});
   context.saveFiles_ = context.saveHocBaFiles_ = () => {
     if (changeYearDuringUpload) properties.set('CURRENT_SCHOOL_YEAR', '2027-2028');
     return '';
@@ -220,6 +225,25 @@ test('registration accepts only the configured year and rechecks it after upload
   assert.equal(written.length, 1, 'stale forms cannot create a row after admin changes the year');
   assert.equal(locked, false);
   assert.throws(() => context.assertStudentSchoolYear_({ schoolYear: '2025-2026', enrollmentYear: '2026-2027' }), /trước năm nhập học/);
+});
+
+test('fallback residence question follows the permanent ward, clears a hidden selection and becomes required again outside', async () => {
+  const subject = await form(), { window, element } = subject;
+  try {
+    const select = window.document.querySelector('[name="tinhTrangTamTru"]');
+    const province = window.document.querySelector('[name="tinhThanhHK"]'), ward = window.document.querySelector('[name="xaPhuongHK"]');
+    province.add(new window.Option('Thành phố Hồ Chí Minh', 'Thành phố Hồ Chí Minh'));
+    province.value = 'Thành phố Hồ Chí Minh'; ward.value = 'Phường Thới An';
+    window.syncTemporaryResidenceRequirement(); select.value = 'Có tạm trú phường Trung Mỹ Tây';
+    assert.equal(select.required, true); assert.equal(element('temporaryResidenceGroup').hidden, false);
+    ward.value = 'Phường Trung Mỹ Tây'; ward.dispatchEvent(new window.Event('input', { bubbles: true }));
+    assert.equal(select.required, false); assert.equal(select.disabled, true); assert.equal(select.value, '');
+    assert.equal(element('temporaryResidenceGroup').hidden, true);
+    assert.equal(new window.FormData(element('myForm')).has('tinhTrangTamTru'), false);
+    ward.value = 'Phường Thới An'; ward.dispatchEvent(new window.Event('input', { bubbles: true }));
+    assert.equal(select.required, true); assert.equal(select.disabled, false); assert.equal(select.value, '');
+    assert.equal(element('temporaryResidenceGroup').hidden, false);
+  } finally { subject.dom.window.close(); }
 });
 
 test('public form selects the admin year and never offers other years', async () => {

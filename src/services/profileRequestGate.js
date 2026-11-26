@@ -1,4 +1,4 @@
-import { collection, doc, getDocsFromServer, query, runTransaction, where } from 'firebase/firestore';
+import { collection, doc, getDocsFromServer, query, runTransaction, where } from './coreFirestore';
 import { db, appId } from '../config/firebase';
 import { isPendingProfileRequest, PROFILE_REQUEST_PENDING_MESSAGE } from '../utils/profileRequestPolicy';
 import { PROFILE_INTAKE_ENABLED, requestProfileIntake } from './profileIntake';

@@ -32,9 +32,38 @@ service cloud.firestore {
         allow update: if admin() && writable(resource.data) && writable(request.resource.data) && request.resource.data.get('studentKey', '') != '' && (resource.data.get('studentKey', '') == '' || request.resource.data.studentKey == resource.data.studentKey);
         allow delete: if admin() && writable(resource.data);
       }
+      // Conversation writes go through the verified API. Each pupil only reads their own mailbox.
+      match /student_conversations/{accessCode} {
+        allow read: if admin() || signedIn() && role() == 'student' && accessCode == lease().identity.get('accessCode', 'UNASSIGNED');
+        match /messages/{messageId} {
+          allow read: if admin() || signedIn() && role() == 'student' && accessCode == lease().identity.get('accessCode', 'UNASSIGNED');
+        }
+      }
+      match /student_leave_requests/{requestId} {
+        allow read: if admin() || signedIn() && role() == 'student' && resource.data.get('studentId', '') == lease().identity.get('studentId', 'UNASSIGNED');
+      }
+      // Public ticker contains course metadata; lessons and answer keys stay scoped.
+      match /learning_updates/{updateId} {
+        function validUpdate(data) {
+          let sourceName = data.kind == 'note' ? 'lesson_notes' : data.kind == 'quiz' ? 'lesson_quizzes' : 'materials';
+          let source = getAfter(/databases/$(database)/documents/artifacts/$(appId)/public/data/$(sourceName)/$(data.sourceId)).data;
+          return data.keys().hasOnly(['kind', 'sourceId', 'schoolYear', 'schoolCode', 'grade', 'subject', 'lesson', 'updatedAt', 'availableAt', 'enabled', 'isQuiz'])
+            && data.kind in ['note', 'quiz', 'material'] && updateId == data.kind + '-' + data.sourceId
+            && data.schoolYear == source.schoolYear && data.schoolCode == source.get('schoolCode', 'NAN')
+            && data.grade == source.grade && data.subject == source.subject && data.lesson == source.lesson
+            && data.updatedAt == source.get('updatedAt', source.get('createdAt', 0))
+            && data.availableAt is number && data.enabled is bool && data.isQuiz == (data.kind == 'quiz' || source.get('type', '') == 'quick_quiz')
+            && (data.availableAt == 0 || data.availableAt == source.get('publishAt', 0))
+            && (!data.enabled || !data.isQuiz || source.get('isPublished', false) || data.availableAt > 0 || data.kind == 'material' && source.get('type', '') == 'quick_quiz')
+            && (admin() || content(source));
+        }
+        allow read: if true;
+        allow create, update: if signedIn() && validUpdate(request.resource.data) && writable(request.resource.data);
+        allow delete: if (admin() || content(resource.data)) && writable(resource.data);
+      }
       match /{collectionName}/{document=**} {
         allow read: if admin();
-        allow write: if admin() && !(collectionName in ['settings', 'students', 'quiz_results', 'quick_quiz_results', 'scorebooks', 'lesson_quizzes']) && writable(resource == null ? request.resource.data : resource.data) && (request.resource == null || writable(request.resource.data) && (collectionName != 'materials' || safeMaterialWrite(request.resource.data)));
+        allow write: if admin() && !(collectionName in ['learning_updates', 'student_leave_requests', 'student_conversations', 'settings', 'students', 'quiz_results', 'quick_quiz_results', 'scorebooks', 'lesson_quizzes']) && writable(resource == null ? request.resource.data : resource.data) && (request.resource == null || writable(request.resource.data) && (collectionName != 'materials' || safeMaterialWrite(request.resource.data)));
         allow read: if collectionName == 'materials' && (content(resource.data) || studentContent(resource.data) && safeMaterial(resource.data));
         allow read: if collectionName == 'lesson_notes' && (content(resource.data) || studentContent(resource.data));
         allow read: if collectionName == 'lesson_quizzes' && (content(resource.data) || studentContent(resource.data) && safeQuiz(resource.data));

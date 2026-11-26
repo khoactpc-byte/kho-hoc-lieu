@@ -1,7 +1,8 @@
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { collection, doc, getDoc, getDocs, query, setDoc, updateDoc, where } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, query, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
+import { learningUpdateMetadata } from '../src/utils/learningUpdates.js';
 
 const enabled = process.env.FIRESTORE_EMULATOR_HOST === '127.0.0.1:8185';
 test('Firestore Rules: leases, role scopes, private answers and maintenance fence', { skip: !enabled }, async t => {
@@ -12,7 +13,7 @@ test('Firestore Rules: leases, role scopes, private answers and maintenance fenc
   const scope = { schoolYear: '2026-2027', schoolCode: 'NAN', grade: '6', subject: 'Toán' };
   const people = {
     admin: { role: 'admin' }, teacher: { role: 'teacher', schoolCode: 'NAN', grades: ['6'], subjects: ['Toán'] },
-    student: { role: 'student', ...scope, studentId: 's1', studentIds: ['s1', 's1-old'] }, thd: { role: 'thd' },
+    student: { role: 'student', ...scope, studentId: 's1', studentIds: ['s1', 's1-old'], accessCode: 'HS001' }, thd: { role: 'thd' },
     expired: { role: 'admin' }, revoked: { role: 'admin' }
   };
   const session = who => who.padEnd(64, '0');
@@ -63,6 +64,54 @@ test('Firestore Rules: leases, role scopes, private answers and maintenance fenc
       await assertFails(setDoc(doc(client, `${root}/scorebooks/forged`), { ...scope, edits: { arbitrary: 10 } }));
       await assertFails(setDoc(doc(client, `${root}/materials/leak`), { ...scope, studentSafe: true, quizData: { answer: 'SECRET' } }));
       await assertFails(updateDoc(doc(client, `${root}/materials/safe`), { quizData: { answer: 'SECRET' } }));
+    });
+    await t.test('public learning ticker only accepts metadata matching authorized source content, including atomic lesson saves', async () => {
+      const source = { ...scope, lesson: '1', content: 'PRIVATE CONTENT', updatedAt: 1000 };
+      const client = db('teacher'), batch = writeBatch(client);
+      batch.set(doc(client, `${root}/lesson_notes/ticker`), source);
+      const metadata = learningUpdateMetadata('note', 'ticker', source);
+      batch.set(doc(client, `${root}/learning_updates/note-ticker`), metadata);
+      await assertSucceeds(batch.commit());
+      const guest = env.unauthenticatedContext().firestore();
+      await assertSucceeds(getDocs(collection(guest, `${root}/learning_updates`)));
+      await assertFails(getDoc(doc(guest, `${root}/lesson_notes/ticker`)));
+      for (const who of ['teacher', 'admin', 'student']) {
+        await assertFails(setDoc(doc(db(who), `${root}/learning_updates/note-ticker`), { ...metadata, content: 'ANSWER KEY' }));
+        await assertFails(setDoc(doc(db(who), `${root}/learning_updates/note-ticker`), { ...metadata, schoolCode: 'TQK' }));
+      }
+      await assertFails(setDoc(doc(db('student'), `${root}/learning_updates/note-ticker`), metadata));
+      await assertFails(setDoc(doc(client, `${root}/learning_updates/note-ticker`), { ...metadata, updatedAt: 2000 }));
+      await seed(`${root}/lesson_quizzes/ticker-draft`, { ...source, hasContent: true, isPublished: false, publishAt: null });
+      const draft = learningUpdateMetadata('quiz', 'ticker-draft', { ...source, isPublished: false });
+      await assertFails(setDoc(doc(client, `${root}/learning_updates/quiz-ticker-draft`), { ...draft, enabled: true }));
+      await assertSucceeds(setDoc(doc(client, `${root}/learning_updates/quiz-ticker-draft`), draft));
+    });
+    await t.test('leave requests are private to their pupil and admin; submission and approval require APIs', async () => {
+      for (const id of ['s1', 's2']) await seed(`${root}/student_leave_requests/leave-${id}`, { ...scope, studentId: id, status: 'pending', date: '2026-10-14', reason: 'Lý do riêng' });
+      await assertSucceeds(getDoc(doc(db('student'), `${root}/student_leave_requests/leave-s1`)));
+      await assertSucceeds(getDocs(query(collection(db('student'), `${root}/student_leave_requests`), where('studentId', '==', 's1'))));
+      await assertFails(getDoc(doc(db('student'), `${root}/student_leave_requests/leave-s2`)));
+      await assertFails(getDocs(collection(db('student'), `${root}/student_leave_requests`)));
+      await assertSucceeds(getDocs(collection(db('admin'), `${root}/student_leave_requests`)));
+      for (const who of ['teacher', 'thd', 'expired', 'revoked']) await assertFails(getDoc(doc(db(who), `${root}/student_leave_requests/leave-s1`)));
+      for (const who of ['student', 'admin']) {
+        await assertFails(setDoc(doc(db(who), `${root}/student_leave_requests/forged`), { ...scope, studentId: 's1', status: 'approved' }));
+        await assertFails(updateDoc(doc(db(who), `${root}/student_leave_requests/leave-s1`), { status: 'approved' }));
+      }
+    });
+    await t.test('private conversations are readable only by the pupil owner and admin; writes use APIs', async () => {
+      for (const code of ['HS001', 'HS002']) {
+        await seed(`${root}/student_conversations/${code}`, { accessCode: code, studentName: code });
+        await seed(`${root}/student_conversations/${code}/messages/message-one`, { body: 'Private', sequence: 1 });
+      }
+      await assertSucceeds(getDoc(doc(db('student'), `${root}/student_conversations/HS001`)));
+      await assertSucceeds(getDocs(collection(db('student'), `${root}/student_conversations/HS001/messages`)));
+      await assertFails(getDoc(doc(db('student'), `${root}/student_conversations/HS002`)));
+      await assertFails(getDocs(collection(db('student'), `${root}/student_conversations/HS002/messages`)));
+      await assertFails(getDocs(collection(db('student'), `${root}/student_conversations`)));
+      for (const who of ['teacher', 'thd', 'expired', 'revoked']) await assertFails(getDocs(collection(db(who), `${root}/student_conversations/HS001/messages`)));
+      await assertSucceeds(getDocs(collection(db('admin'), `${root}/student_conversations`)));
+      for (const who of ['student', 'admin']) await assertFails(setDoc(doc(db(who), `${root}/student_conversations/HS001/messages/forged`), { body: 'Forged admin reply', senderRole: 'admin' }));
     });
     await t.test('private server graph cannot be read even by the browser admin', async () => {
       for (const who of ['student', 'teacher', 'admin', 'thd']) await assertFails(getDoc(doc(db(who), 'artifacts/rules-review/server_quizzes/private')));

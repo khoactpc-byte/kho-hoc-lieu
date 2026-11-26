@@ -68,7 +68,7 @@ test('students return to their own grade after browsing subjects on desktop and 
     assert.equal(scope(), '-|-|-|false', 'signed-out navigation remains empty');
     page.innerWidth = 1366;
     await render({ key: 'teacher', role: 'teacher', grades: ['8', '9'] });
-    assert.equal(scope(), '8|-|-|true', 'teachers retain their assigned desktop default');
+    assert.equal(scope(), '8|-|-|false', 'teachers retain their assigned desktop default with textbooks collapsed');
     await render({ key: 'student-missing-grade', studentGrade: '' });
     assert.equal(scope(), '6|-|-|true', 'desktop visitors without a class retain the grade picker default');
   } finally {

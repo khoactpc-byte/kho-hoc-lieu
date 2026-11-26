@@ -12,8 +12,8 @@ export default function StudentLeaveRequestsButton({ student, currentSchoolYear,
   if (!student?.id) return null;
   const pending = inbox.requests.filter(request => request.status === 'pending').length;
   return <>
-    <button type="button" onClick={() => setOpen(true)} title="Xin phép nghỉ học" aria-label="Xin phép nghỉ học" className="relative inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-blue-100 bg-blue-50 px-2 text-xs font-medium text-blue-700 shadow-sm hover:bg-blue-100 sm:px-3">
-      <CalendarDays className="h-4 w-4" /><span>Xin nghỉ</span>{pending > 0 && <span className="absolute -right-1 -top-1 rounded-full bg-amber-500 px-1.5 text-[10px] text-white">{pending}</span>}
+    <button type="button" onClick={() => setOpen(true)} title="Xin phép nghỉ học" aria-label="Xin phép nghỉ học" className="student-leave-trigger relative inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-blue-100 bg-blue-50 px-2.5 text-xs font-medium text-blue-700 shadow-sm hover:bg-blue-100 sm:px-3">
+      <CalendarDays className="h-4 w-4 shrink-0" /><span className="student-leave-label">Xin nghỉ</span>{pending > 0 && <span className="absolute -right-1 -top-1 rounded-full bg-amber-500 px-1.5 text-[10px] text-white">{pending}</span>}
     </button>
     {open && <StudentLeaveDialog key={`${student.id}/${currentSchoolYear}`} student={student} currentSchoolYear={currentSchoolYear} disabled={disabled || student.schoolYear !== currentSchoolYear} inbox={inbox} onClose={() => setOpen(false)} />}
   </>;

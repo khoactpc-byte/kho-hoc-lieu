@@ -1,7 +1,9 @@
 # Export application sizes from the supplied logo; preserve the original file.
 Add-Type -AssemblyName System.Drawing
 $logoDirectory = Join-Path $PSScriptRoot '../public/logo'
-$sourceImage = [System.Drawing.Image]::FromFile((Join-Path $logoDirectory 'logo.png'))
+$archivedLogo = Join-Path $PSScriptRoot '../archive/unused-public-assets/logo.png'
+$sourceLogoPath = if (Test-Path $archivedLogo) { $archivedLogo } else { Join-Path $logoDirectory 'logo.png' }
+$sourceImage = [System.Drawing.Image]::FromFile($sourceLogoPath)
 try {
     # The provided 2752 x 1536 image has wide white margins around this emblem.
     $emblem = [System.Drawing.Rectangle]::new(738, 120, 1320, 1320)

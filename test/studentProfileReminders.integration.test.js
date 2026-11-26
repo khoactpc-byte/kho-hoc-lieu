@@ -45,14 +45,17 @@ test('profile checks preview and send individual missing items, respect scope an
       { ...complete, id: 'old-year', fullName: 'Năm Cũ', schoolYear: '2025-2026', birthProvince: '' }
     ];
     const calls = [], notices = [];
+    let historyOpens = 0;
     let releaseSend;
     const onSendMailboxMessages = async messages => {
       calls.push(messages);
-      if (calls.length === 1) return new Promise(resolveSend => { releaseSend = () => resolveSend({ sentCount: 1, failedMessages: [messages.find(message => message.student.id === 'portrait')] }); });
+      if (calls.length === 1) return new Promise(resolveSend => { releaseSend = () => resolveSend({ sentCount: 1, failedMessages: [messages.find(message => message.student.id === 'portrait')],
+        failureReasons: [{ studentId: 'portrait', message: 'Phiên admin đã hết hạn. Hãy đăng nhập lại.' }] }); });
       return { sentCount: messages.length, failedMessages: [] };
     };
     root = createRoot(windowObject.document.getElementById('root'));
     const props = { students, educationLevel: 'thcs', currentSchoolYear: '2026-2027', user: { uid: 'fixture' }, onSendMailboxMessages,
+      onOpenMailboxHistory: () => { historyOpens++; },
       showNotification: message => notices.push(message) };
     const body = windowObject.document;
     const button = label => [...body.querySelectorAll('button')].find(item => item.getAttribute('aria-label') === label || item.textContent.trim() === label);
@@ -79,6 +82,9 @@ test('profile checks preview and send individual missing items, respect scope an
     assert.match(previews.find(item => item.textContent.includes('Nguyễn Văn An')).textContent, /• tỉnh nơi sinh/);
     assert.doesNotMatch(previews.find(item => item.textContent.includes('Nguyễn Văn An')).textContent, /• ảnh thẻ/);
     assert.match(previews.find(item => item.textContent.includes('Lê Thị Bình')).textContent, /• ảnh thẻ/);
+    await click(dialog().querySelector('input[aria-label="Gửi thư cho Lê Thị Bình"]'));
+    assert.ok(button('Gửi 1 thư vào hộp thư'), 'recipient counts reflect unchecked pupils before sending');
+    await click(dialog().querySelector('input[aria-label="Gửi thư cho Lê Thị Bình"]'));
     await click(button('Gửi 2 thư vào hộp thư'));
     assert.equal(button('Đang gửi…').disabled, true);
     await click(button('Đang gửi…'));
@@ -92,10 +98,20 @@ test('profile checks preview and send individual missing items, respect scope an
     }
     await act(async () => releaseSend());
     assert.match(dialog().querySelector('[role="status"]').textContent, /Đã gửi 1 thư/);
+    assert.match(dialog().querySelector('[role="alert"]').textContent, /1 thư: Phiên admin đã hết hạn/);
+    const sentList = () => dialog().querySelector('[aria-label="Danh sách học sinh đã gửi thư"]');
+    assert.match(sentList().textContent, /Nguyễn Văn An/);
+    assert.doesNotMatch(sentList().textContent, /Lê Thị Bình/);
+    assert.match(dialog().textContent, /Lỗi gửi: Phiên admin đã hết hạn/);
+    await click(button('Xem thư đã gửi / xử lý gửi nhầm'));
+    assert.equal(historyOpens, 1);
+    assert.ok(button('Thử gửi lại 1 thư'), 'opening history leaves the retry set intact');
     assert.ok(button('Thử gửi lại 1 thư'));
     await click(button('Thử gửi lại 1 thư'));
     assert.deepEqual(calls[1].map(message => message.student.id), ['portrait'], 'retry excludes recipients who already received a letter');
     assert.match(dialog().querySelector('[role="status"]').textContent, /Đã gửi 2 thư/);
+    assert.match(sentList().textContent, /Nguyễn Văn An/);
+    assert.match(sentList().textContent, /Lê Thị Bình/);
     assert.equal(button('Gửi 2 thư vào hộp thư'), undefined);
     await click(button('Đóng kiểm tra hồ sơ'));
 
@@ -121,6 +137,19 @@ test('profile checks preview and send individual missing items, respect scope an
     await click(button('Gửi 1 thư vào hộp thư'));
     assert.match(dialog().querySelector('[role="alert"]').textContent, /Mất kết nối/);
     assert.equal(button('Thử gửi lại 1 thư').disabled, false);
+
+    const selectedOnly = [];
+    await act(async () => root.render(React.createElement(Manager, { ...props, key: 'excluded-recipient', students: [students[0], students[1]],
+      onSendMailboxMessages: async messages => { selectedOnly.push(...messages); return { sentCount: messages.length, failedMessages: [] }; } })));
+    await openCheck();
+    await click(dialog().querySelector('input[aria-label="Gửi thư cho Nguyễn Văn An"]'));
+    await click(button('Gửi 1 thư vào hộp thư'));
+    assert.deepEqual(selectedOnly.map(message => message.student.id), ['portrait'], 'unchecked recipients are excluded from the actual payload');
+    assert.match(sentList().textContent, /Lê Thị Bình/);
+    assert.doesNotMatch(sentList().textContent, /Nguyễn Văn An/, 'unchecked pupils must never be marked as sent');
+    assert.equal(button('Gửi 0 thư vào hộp thư').disabled, true);
+    await click(dialog().querySelector('input[aria-label="Gửi thư cho Nguyễn Văn An"]'));
+    assert.equal(button('Gửi 1 thư vào hộp thư').disabled, false);
     assert.equal(notices.length, 0);
   } finally {
     if (root) await act(async () => root.unmount());

@@ -1,3 +1,4 @@
+import StudentEthnicitySelect from './StudentEthnicitySelect';
 import { Clock, X, Image as ImageIcon } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import StudentProfileSections from './StudentProfileSections';
@@ -62,6 +63,8 @@ export default function StudentProfileModal({ view }) {
         </span>
         {addressFields[field.key] ? (
           <StudentProfileAddressSelect field={field} value={studentProfileDraft[field.key] || ''} state={addressFields[field.key]} disabled={editingBlocked || isSubmittingProfileRequest} onChange={handleStudentProfileFieldChange} className={`rounded-2xl border px-3 py-3 text-sm font-normal text-slate-800 focus:outline-none focus:border-blue-400 disabled:bg-slate-50 ${isFieldPending ? 'border-amber-200 bg-amber-50' : 'border-slate-200 bg-white'}`} />
+        ) : field.type === 'ethnicity' ? (
+          <StudentEthnicitySelect value={studentProfileDraft[field.key] || ''} disabled={editingBlocked || isSubmittingProfileRequest} onChange={value => handleStudentProfileFieldChange(field.key, value)} className="rounded-2xl border border-slate-200 px-3 py-3 text-sm text-slate-800" />
         ) : field.type === 'select' ? (
           <select
             value={studentProfileDraft[field.key] || ''}
@@ -74,6 +77,7 @@ export default function StudentProfileModal({ view }) {
           </select>
         ) : (
           <input
+            type={field.type === 'date' ? 'date' : 'text'}
             value={studentProfileDraft[field.key] || ''}
             placeholder={placeholder}
             readOnly={editingBlocked}
@@ -182,7 +186,7 @@ export default function StudentProfileModal({ view }) {
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
                   {STUDENT_PROFILE_IMAGE_FIELDS.map(field => {
                     const isFieldPending = activeStudentPendingProfileFieldKeys.has(field.key);
-                    const isTranscript = field.key === 'transcriptUrl';
+                      const isTranscript = ['transcriptUrl', 'residenceDocumentUrl'].includes(field.key);
                     const hasDocumentOverride = Object.prototype.hasOwnProperty.call(studentProfileDocumentOverrides, field.key);
                     const currentDocumentUrl = hasDocumentOverride
                       ? studentProfileDocumentOverrides[field.key]

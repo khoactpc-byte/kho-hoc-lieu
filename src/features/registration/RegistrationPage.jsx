@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, CheckCircle2, FileCheck2, GraduationCap, Loader2 } from 'lucide-react';
 import { REGISTRATION_WEB_APP_URL } from '../../config/registration';
 import useRegistrationDirectories from './useRegistrationDirectories';
-import { FILE_FIELDS, REGISTRATION_STEPS, emptyRegistration, formatFileSize, hasNoIdentity, registrationPayload, validateStep } from './registrationModel';
+import { FILE_FIELDS, REGISTRATION_STEPS, TEMPORARY_RESIDENCE_OPTIONS, emptyRegistration, formatFileSize, hasNoIdentity, isTrungMyTayHousehold, registrationPayload, validateStep } from './registrationModel';
 import { submitRegistration } from './registrationApi';
 import { Field, FileUpload, Section, SelectField } from './components/RegistrationFields';
 import RegistrationReview from './components/RegistrationReview';
 import AcademicHistoryFields from './components/AcademicHistoryFields';
 import RegistrationAddressStep from './components/RegistrationAddressStep';
 import './registration.css';
+import StudentEthnicitySelect from '../../components/StudentEthnicitySelect';
 
 export default function RegistrationPage() {
   const directories = useRegistrationDirectories();
@@ -46,6 +47,7 @@ export default function RegistrationPage() {
       const next = { ...previous, ...patch };
       if ('coSoHoc' in patch && patch.coSoHoc !== previous.coSoHoc) next.lopHoc = '';
       if (sameAddress) { next.tinhThanhHK = next.tinhThanh; next.xaPhuongHK = next.xaPhuong; next.soNhaHK = next.soNha; }
+      if (isTrungMyTayHousehold(next)) next.tinhTrangTamTru = '';
       return next;
     });
     setErrors(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => !(key in patch))));
@@ -134,8 +136,9 @@ export default function RegistrationPage() {
                   <Field {...fieldProps} name="hoVaTen" label="Họ và tên học sinh" required autoComplete="name" placeholder="Nguyễn Văn An" maxLength={120} />
                   <Field {...fieldProps} name="ngaySinh" label="Ngày sinh" required type="date" autoComplete="bday" min="1900-01-01" max={new Date().toLocaleDateString('sv-SE')} />
                   <SelectField {...fieldProps} name="gioiTinh" label="Giới tính" required options={['Nam', 'Nữ']} placeholder="Chọn giới tính" />
+                  <div className="reg-field" data-field="danToc"><label htmlFor="reg-danToc">Dân tộc</label><div className="reg-select-wrap"><StudentEthnicitySelect id="reg-danToc" name="danToc" value={values.danToc} onChange={value => update({ danToc: value })} disabled={sending} /></div></div>
                   <Field {...fieldProps} name="soDienThoai" label="Số điện thoại liên hệ" required type="tel" inputMode="tel" autoComplete="tel" placeholder="Nhập số điện thoại" maxLength={20} />
-                </div><Field {...fieldProps} name="maDinhDanh" label="Mã định danh cá nhân" required placeholder="12 số hoặc ghi: học sinh chưa có" maxLength={30} hint="Có mã định danh: cần đính kèm ảnh CCCD ở bước hồ sơ." /></Section>
+                </div><div className="reg-grid"><Field {...fieldProps} name="maDinhDanh" label="Mã định danh (CCCD)" required placeholder="12 số hoặc ghi: học sinh chưa có" maxLength={30} hint="Có mã định danh: cần đính kèm ảnh CCCD ở bước hồ sơ." /><Field {...fieldProps} name="ngayCapCCCD" label="Ngày cấp CCCD" type="date" min="1900-01-01" max={new Date().toLocaleDateString('sv-SE')} /></div></Section>
               </>}
               {step === 1 && <RegistrationAddressStep {...fieldProps} directories={directories} sameAddress={sameAddress} onSameAddressChange={checked => {
                 setSameAddress(checked);
@@ -147,8 +150,9 @@ export default function RegistrationPage() {
                   <Field {...fieldProps} name={`namSinh${suffix}`} label="Năm sinh" inputMode="numeric" maxLength={4} placeholder="Ví dụ: 1985" />
                   <Field {...fieldProps} name={`ngheNghiep${suffix}`} label="Nghề nghiệp" maxLength={120} placeholder="Nhập nghề nghiệp" />
                   <Field {...fieldProps} name={`sdt${suffix}`} label="Số điện thoại" type="tel" inputMode="tel" maxLength={20} placeholder="Nhập số điện thoại" />
+                  <Field {...fieldProps} name={`cccd${suffix}`} label={`CCCD/CMND ${label.toLocaleLowerCase('vi-VN')}`} inputMode="numeric" maxLength={12} placeholder="9 hoặc 12 số" />
                 </div></Section>; })}
-                <Section title="Thông tin bổ sung"><div className="reg-grid"><SelectField {...fieldProps} name="tinhTrangTamTru" label="Tình trạng tạm trú" required options={['Đang có hộ khẩu/tạm trú', 'Chuẩn bị làm tạm trú']} /><SelectField {...fieldProps} name="diXe" label="Đăng ký đi xe" required options={['Có', 'Không']} /></div></Section>
+                <Section title="Thông tin bổ sung"><div className="reg-grid">{!isTrungMyTayHousehold(values) && <SelectField {...fieldProps} name="tinhTrangTamTru" label="Tình trạng tạm trú" required options={TEMPORARY_RESIDENCE_OPTIONS} />}<SelectField {...fieldProps} name="diXe" label="Đăng ký đi xe" required options={['Có', 'Không']} /></div></Section>
               </>}
               {step === 3 && <><p className="reg-upload-note">Ảnh rõ nét hoặc PDF học bạ · Tối đa 10 MB / tệp, 25 MB / hồ sơ.</p>{hasNoIdentity(values.maDinhDanh) && <p className="reg-identity-note">Không yêu cầu ảnh CCCD vì học sinh chưa có mã định danh.</p>}<div className="reg-uploads">{FILE_FIELDS.filter(spec => spec.key !== 'anhCanCuoc' || !hasNoIdentity(values.maDinhDanh)).map(spec => <FileUpload key={spec.key} spec={spec} files={files} errors={errors} onChange={(key, list) => { setFiles(previous => ({ ...previous, [key]: list })); setErrors(previous => ({ ...previous, [key]: '', files: '' })); setConfirmed(false); }} />)}</div>{errors.files && <p className="reg-field-error" role="alert">{errors.files}</p>}<div className="reg-upload-summary"><FileCheck2 size={17} />{totalFiles} tệp đã chọn<span>{formatFileSize(totalSize)} / 25 MB</span></div></>}
               {step === 4 && <><RegistrationReview values={values} config={config} files={files} onEdit={move} /><label className="reg-checkbox reg-confirmation"><input type="checkbox" checked={confirmed} onChange={event => { setConfirmed(event.target.checked); setErrors({}); }} /><span>Tôi đã kiểm tra và xác nhận các thông tin, hồ sơ đính kèm là chính xác.</span></label>{errors.confirmed && <p className="reg-field-error" role="alert">{errors.confirmed}</p>}</>}

@@ -1,5 +1,9 @@
 import { prepareLessonMathAlignment, alignRenderedLessonSteps } from './lessonMathAlignment.js';
 
+const MATH_SCRIPT = 'https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js';
+const hasMathSource = root => /\\(?:[([]|(?:begin|(?:eq)?ref)\s*\{)/.test(root.textContent)
+  || root.matches?.('math') || Boolean(root.querySelector('math'));
+
 export function createMathTypesetter(getWindow = () => window, timeoutMs = 15000) {
   const pending = new Set();
   const completions = new Map();
@@ -44,7 +48,7 @@ export function createMathTypesetter(getWindow = () => window, timeoutMs = 15000
           if (!root.querySelector('mjx-container')) return true;
           const source = root.cloneNode(true);
           source.querySelectorAll('mjx-container').forEach(node => node.remove());
-          return /\\[([]/.test(source.textContent) || !!source.querySelector('math');
+          return hasMathSource(source);
         });
         // Clearing live rendered formulas forgets their MathItems while leaving
         // assistive MathML in the DOM; the next pass can render that MathML again.
@@ -67,16 +71,34 @@ export function createMathTypesetter(getWindow = () => window, timeoutMs = 15000
   };
   return (root, onComplete) => {
     if (!root || !root.isConnected) { onComplete?.(false); return; }
+    const target = getWindow();
+    let script = target.document.getElementById('MathJax-script');
+    const loadScript = !script && !target.MathJax?.typesetPromise;
+    if (loadScript && !hasMathSource(root)) { onComplete?.(true); return; }
+    if (loadScript) {
+      target.MathJax ??= {
+        tex: { inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']] },
+        startup: { typeset: false }
+      };
+      script = target.document.createElement('script');
+      script.id = 'MathJax-script';
+      script.async = true;
+      script.src = MATH_SCRIPT;
+    }
     if (onComplete) completions.set(root, [...(completions.get(root) || []), onComplete]);
-    const target = getWindow(), script = target.document.getElementById('MathJax-script');
     if (script && boundScript !== script) {
       boundScript = script;
       // Replay queued roots even if the CDN finished after the timeout warning.
       script.addEventListener('load', () => { target.setTimeout(() => { void drain(); }, 0); });
-      script.addEventListener('error', () => { pending.clear(); report(); });
+      script.addEventListener('error', () => {
+        pending.clear();
+        if (loadScript) script.remove();
+        report();
+      });
     }
     for (const item of pending) if (!item.isConnected) pending.delete(item);
     pending.add(root);
+    if (loadScript) target.document.head.append(script);
     void drain();
   };
 }

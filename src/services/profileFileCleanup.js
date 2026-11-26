@@ -1,4 +1,4 @@
-import { collection, doc, getDocFromServer, getDocsFromServer, runTransaction } from 'firebase/firestore';
+import { collection, doc, getDocFromServer, getDocsFromServer, runTransaction } from './coreFirestore';
 import { appId, db } from '../config/firebase';
 import { postAppsScript } from '../utils/helpers';
 import { sameData } from '../utils/dataEquality';

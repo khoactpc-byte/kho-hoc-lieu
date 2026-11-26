@@ -7,6 +7,7 @@ import { build } from 'esbuild';
 import { studentEditKey } from '../src/utils/studentScoreKeys.js';
 import { processRecords } from '../src/utils/bulkOperations.js';
 import { SCOREBOOK_SOURCE_FILE, QUICK_SCORE_SUBJECTS } from '../src/config/scorebookDomain.js';
+import { buildHistoricalStudentPlan } from '../src/utils/historicalStudents.js';
 
 test('student allocation, immutable identity, durable sync and partial operations', async t => {
   const directory = await mkdtemp(resolve('node_modules/.student-mutations-test-'));
@@ -49,6 +50,48 @@ test('student allocation, immutable identity, durable sync and partial operation
       builder.onLoad({ filter: /.*/, namespace: 'fixture' }, args => ({ contents: args.path === 'config' ? 'export const db={}, appId="fixture";' : `const mock=globalThis.__studentMutations; export const {${Object.keys(mock).join(',')}}=mock;`, loader: 'js' }));
     } }] });
     const service = await import(pathToFileURL(outfile));
+    await t.test('past-year creation retains live roster and registry, stays on Web and can be edited and retried', async () => {
+      reset();
+      const source = { ...record('An'), id: 'live', schoolYear: '2025-2026', className: '9A', grade: '9',
+        entryGrade: '6', enrollmentYear: '2022-2023', studentKey: 'person-an', accessCode: 'HS22901', hocLucLop9: 'Tốt' };
+      const { id, ...stored } = source;
+      data.set(`${root}/students/${id}`, stored);
+      data.set(`${root}/student_code_registry/HS22901`, { studentId: id, studentKey: source.studentKey });
+      const row = buildHistoricalStudentPlan([source], '2023-2024')[0];
+      const saved = await service.createHistoricalStudentRecord(row, { actor: 'admin' });
+      assert.equal(saved.className, '7A'); assert.equal(saved.schoolYear, '2023-2024');
+      assert.equal(saved.studentKey, source.studentKey); assert.equal(saved.accessCode, source.accessCode);
+      assert.equal(saved.hocLucLop9, undefined); assert.equal(saved.historicalProjection, undefined);
+      assert.deepEqual(data.get(`${root}/students/${id}`), stored, 'current record must be untouched');
+      assert.equal(data.get(`${root}/student_code_registry/HS22901`).studentId, id, 'login still points at the live record');
+      assert.equal(saved.sheetSync.status, 'web_only');
+      assert.equal([...data.keys()].filter(key => key.startsWith(`${root}/student_sync_jobs/`)).length, 0);
+      const before = clone([...data]);
+      assert.equal((await service.createHistoricalStudentRecord(row)).id, saved.id);
+      assert.deepEqual([...data], before, 'retries do not overwrite the annual profile or add jobs');
+      const edited = await service.saveStudentRecord({ ...saved, phone: '123' }, { expected: saved });
+      assert.equal(edited.phone, '123'); assert.equal(edited.sheetSync.status, 'web_only');
+      assert.equal(data.get(`${root}/student_code_registry/HS22901`).studentId, id);
+      await service.retryStudentSync(edited.id, () => assert.fail('historical profiles must not overwrite the live Sheet'));
+    });
+    await t.test('past-year creation refuses stale sources, existing annual records and locked years', async () => {
+      reset();
+      const source = { ...record('An'), id: 'live', schoolYear: '2025-2026', className: '9A', grade: '9',
+        entryGrade: '6', enrollmentYear: '2022-2023', studentKey: 'person-an', accessCode: 'HS22901' };
+      const { id, ...stored } = source;
+      data.set(`${root}/students/${id}`, stored);
+      const row = buildHistoricalStudentPlan([source], '2024-2025')[0];
+      data.set(`${root}/students/${id}`, { ...stored, className: '8A' });
+      await assert.rejects(service.createHistoricalStudentRecord(row), /vừa thay đổi/);
+      data.set(`${root}/students/${id}`, stored);
+      data.set(`${root}/settings/global`, { inputYearLocks: { '2024-2025': true } });
+      await assert.rejects(service.createHistoricalStudentRecord(row), /đang khóa/);
+      data.set(`${root}/settings/global`, {});
+      data.set(`${root}/students/noncanonical-old`, { ...stored, schoolYear: '2024-2025', className: '7A' });
+      const before = clone([...data]);
+      await assert.rejects(service.createHistoricalStudentRecord(row), /Đã có hồ sơ/);
+      assert.deepEqual([...data], before);
+    });
     await t.test('a source before admission is rejected, but correcting the original record keeps its ID and code', async () => {
       reset();
       const misplaced = { ...record('Vinh'), id: 'wrong-year', className: '9A', grade: '9', entryGrade: '9',

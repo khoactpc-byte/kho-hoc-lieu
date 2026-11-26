@@ -22,7 +22,10 @@ export function createQuizHandler({ enabled, context, verifyStaff = verifyStaffS
       identity = await requireLease({ store, appId }, identity);
       if (['read', 'publish', 'reset', 'archive', 'clear'].includes(payload.action) || payload.action === 'studentDocument' && identity.role !== 'student') {
         let current;
-        try { current = await verifyStaff(payload); } catch { return respond(401, { error: 'Phiên nhân viên đã hết hiệu lực. Đăng nhập lại.' }); }
+        try { current = await verifyStaff(payload); } catch (error) {
+          if (error?.status && error.status >= 429) throw error;
+          return respond(401, { error: 'Phiên nhân viên đã hết hiệu lực. Đăng nhập lại.' });
+        }
         if (!['admin', 'teacher'].includes(current.role) || current.role !== identity.role
           || (current.role === 'teacher' && (current.teacherId !== identity.teacherId || current.sessionVersion !== identity.sessionVersion))) {
           return respond(403, { error: 'Phân công hoặc tài khoản đã thay đổi. Đăng nhập lại.' });

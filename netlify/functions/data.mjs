@@ -1,6 +1,7 @@
 import { firebaseServer } from '../lib/firebaseServer.mjs';
 import { verifyApiActor } from '../lib/apiActor.mjs';
 import { createDataService } from '../lib/serverData.mjs';
+import { isFirestoreQuotaError } from '../../src/utils/firestoreErrors.js';
 
 async function verifySubmissionFile(actor, submission) {
   const response = await fetch(process.env.APPS_SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -19,11 +20,13 @@ export function createDataHandler({ context = firebaseServer, verifyActor = veri
       if (event.isBase64Encoded || Buffer.byteLength(event.body || '') > 800000) return respond(413, { error: 'Yêu cầu quá lớn.' });
       let payload; try { payload = JSON.parse(event.body || '{}'); } catch { return respond(400, { error: 'JSON không hợp lệ.' }); }
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return respond(400, { error: 'Yêu cầu không hợp lệ.' });
+      if(['profileRequest','saveAttendance','submitLeaveRequest','reviewLeaveRequest'].includes(payload.action))return respond(423,{error:'Hồ sơ, đơn nghỉ và điểm danh đã chuyển sang Cloudflare. Cập nhật trang web trước khi tiếp tục.'});
       const ctx = context(), actor = await verifyActor(ctx, event, payload);
       const service = createDataService({ ...ctx, verifySubmissionFile: verifyFile });
       if (!Object.hasOwn(service, payload.action)) return respond(400, { error: 'Thao tác không hợp lệ.' });
       return respond(200, await service[payload.action](actor, payload));
     } catch (error) {
+      if (isFirestoreQuotaError(error)) return respond(429, { error: 'Hệ thống dữ liệu đã chạm hạn mức. Chưa lưu thay đổi. Quản trị viên cần kiểm tra hạn mức Firestore trước khi thử lại.' });
       if (error.status) return respond(error.status, { error: error.message });
       console.error('Private data failed:', error.code || error.name);
       return respond(500, { error: 'Chưa lưu được dữ liệu. Giữ bản nháp và thử lại.' });

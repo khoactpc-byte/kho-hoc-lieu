@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto';
+import { assertStudentIdentityFields } from '../../src/utils/studentIdentityFields.js';
 import { FieldPath } from 'firebase-admin/firestore';
 import { sameData } from '../../src/utils/dataEquality.js';
 import { isPendingProfileRequest, PROFILE_REQUEST_PENDING_MESSAGE } from '../../src/utils/profileRequestPolicy.js';
 import { hasLegacyRowEdits, studentScoreIdentity, migrateLegacyRowEdits } from '../../src/utils/studentScoreKeys.js';
+import { getStudentSchoolCode, normalizeSchoolCode } from '../../src/utils/schoolClasses.js';
+import { extractSchoolYearFromText } from '../../src/utils/schoolYearText.js';
 import { SUBJECTS, TOTAL_LESSONS } from '../../src/config/learningDomain.js';
 import { primarySubjectsForGrade } from '../../src/utils/primaryAcademic.js';
 import { SCOREBOOK_SOURCE_FILE } from '../../src/config/scorebookDomain.js';
@@ -12,8 +15,11 @@ import { readStudentProfileAcademicHistory } from '../../src/utils/studentProfil
 import { createConversationService } from '../../src/utils/studentConversations.js';
 import { attendanceWithApprovedLeave, createLeaveRequestService, leaveRequestId, LEAVE_REQUEST_COLLECTION } from '../../src/utils/studentLeaveRequests.js';
 import { attendanceDocumentId } from '../../src/utils/classNormalization.js';
+import { validateEssayAnnotations } from '../../src/utils/essayAnnotations.js';
+import { normalizeEssayReview } from '../../src/utils/essayGrading.js';
+import {studentEssayComment} from '../../src/utils/essayFeedback.js';
 
-const profileFields = new Set(('fullName birthDate birthProvince birthDistrict birthWard birthPlaceName birthRegistrationProvince birthRegistrationDistrict birthRegistrationWard hometownProvince hometownDistrict hometownWard identityCode phone province ward address householdProvince householdWard householdAddress fatherName fatherBirthYear fatherJob fatherPhone motherName motherBirthYear motherJob motherPhone temporaryStatus transport portraitUrl birthCertificateUrl identityCardUrl transcriptUrl hocLucLop6 hocLucLop7 hocLucLop8 hanhKiemLop6 hanhKiemLop7 hanhKiemLop8').split(' '));
+const profileFields = new Set(('fullName birthDate birthProvince birthDistrict birthWard birthPlaceName birthRegistrationProvince birthRegistrationDistrict birthRegistrationWard hometownProvince hometownDistrict hometownWard identityCode ethnicity identityIssueDate fatherIdentityCode motherIdentityCode residenceDocumentUrl phone province ward address householdProvince householdWard householdAddress fatherName fatherBirthYear fatherJob fatherPhone motherName motherBirthYear motherJob motherPhone temporaryStatus transport portraitUrl birthCertificateUrl identityCardUrl transcriptUrl hocLucLop6 hocLucLop7 hocLucLop8 hanhKiemLop6 hanhKiemLop7 hanhKiemLop8').split(' '));
 const hash = value => createHash('sha256').update(value).digest('hex');
 const hasValue = value => value !== undefined && value !== null && String(value).trim() !== '';
 export function createDataService({ store, appId, now = Date.now, verifySubmissionFile }) {
@@ -73,9 +79,10 @@ export function createDataService({ store, appId, now = Date.now, verifySubmissi
       fail(!hasLegacyRowEdits(book.edits) && !hasLegacyRowEdits(book.scoreSources), 409, 'Đối chiếu điểm cũ trước khi sửa.');
       const checkedPupils = new Set();
       for (const { policy } of cells) if (policy && !checkedPupils.has(policy.studentKey)) {
-        const stable = await tx.get(store.collection(`${root}/students`).where('studentKey', '==', policy.studentKey).limit(16));
-        const legacy = await tx.get(store.collection(`${root}/students`).where('accessCode', '==', policy.studentKey).limit(16));
-        fail([...stable.docs, ...legacy.docs].some(item => { const data = item.data(); return data.schoolYear === metadata.schoolYear && data.schoolCode === metadata.schoolCode && (String(data.className || '').match(/^[1-9]\d*/)?.[0] || String(data.grade)) === String(metadata.grade); }), 403, 'Ô điểm không thuộc học sinh trong sổ này.');
+        const yearPupils = store.collection(`${root}/students`).where('schoolYear', '==', metadata.schoolYear);
+        const stable = await tx.get(yearPupils.where('studentKey', '==', policy.studentKey).limit(16));
+        const legacy = await tx.get(yearPupils.where('accessCode', '==', policy.studentKey).limit(16));
+        fail([...stable.docs, ...legacy.docs].some(item => { const data = item.data(); return extractSchoolYearFromText(data.schoolYear, '') === metadata.schoolYear && (normalizeSchoolCode(data.schoolCode) || getStudentSchoolCode(data)) === metadata.schoolCode && (String(data.className || '').match(/^[1-9]\d*/)?.[0] || String(data.grade)) === String(metadata.grade); }), 403, 'Ô điểm không thuộc học sinh trong sổ này.');
         checkedPupils.add(policy.studentKey);
       }
       const edits = { ...book.edits }, sources = { ...book.scoreSources }, changed = [];
@@ -90,10 +97,11 @@ export function createDataService({ store, appId, now = Date.now, verifySubmissi
       if (draftSaveId) fields.draftSaveId = documentId(draftSaveId);
       tx.set(ref('scorebooks', bookId), { ...book, ...fields });
       writeScoreAudit(tx, { store, appId, actor, bookId, scope: metadata, before: book, after: { edits, scoreSources: sources }, keys: changed, createdAt: now(), reason: 'manual-save' });
-      return { keys: changed, edits };
+      return { keys: changed, edits, scoreSources: sources };
     });
   }
   async function profileRequest(actor, { changes }) {
+    try { assertStudentIdentityFields(changes); } catch (error) { fail(false, 400, error.message); }
     fail(changes && Object.keys(changes).length > 0 && Object.keys(changes).every(key => profileFields.has(key) && typeof changes[key] === 'string' && changes[key].length <= 2000), 400, 'Trường hồ sơ không được phép hoặc quá dài.');
     return store.runTransaction(async tx => {
       const profile = (await tx.get(ref('students', actor.studentId))).data();
@@ -203,6 +211,7 @@ export function createDataService({ store, appId, now = Date.now, verifySubmissi
         subject: head.subject, lesson: head.lesson, serverVersion: head.serverVersion, scoreTarget: head.scoreTarget || null,
         studentId: actor.studentId, studentKey: profile.studentKey || profile.accessCode, studentAccessCode: profile.accessCode, studentName: profile.fullName || '',
         fileSize: Math.max(0, Math.min(Number(verifiedFile?.fileSize) || 0, 30 * 1024 * 1024)), status: exited ? 'left_page' : 'queued', aiStatus: exited ? 'left_page' : 'queued',
+        ...(exited?{}:{aiQueueState:'unregistered',uploadReceipt:String(submission.uploadReceipt || '')}),
         exitReason: exited ? 'student_left_page' : '', submittedAt: now(), submittedBy: actor.uid });
       tx.set(slotRef, { id: target.id, version: head.serverVersion });
       return { id: target.id };
@@ -210,13 +219,15 @@ export function createDataService({ store, appId, now = Date.now, verifySubmissi
   }
   async function reviewEssay(actor, { id, expected, context, review, scorebook }) {
     teacherScope(actor, context);
-    const score = Number(String(review?.teacherScore).replace(',', '.')), maximum = Number(String(review?.teacherMaxScore).replace(',', '.'));
-    fail(hasValue(review?.teacherScore) && hasValue(review?.teacherMaxScore) && Number.isFinite(score) && Number.isFinite(maximum) && maximum > 0 && maximum <= 1000 && score >= 0 && score <= maximum, 400, 'Điểm chấm không hợp lệ.');
+    let normalized;try{normalized=normalizeEssayReview(review);}catch(error){throw Object.assign(error,{status:400});}
+    const score=normalized.teacherScore,maximum=normalized.teacherMaxScore;
+    if(normalized.teacherAssessment)scorebook=null;
     return store.runTransaction(async tx => {
       const target = ref('handwritten_submissions', id), data = (await tx.get(target)).data();
       const settings = (await tx.get(settingsRef)).data() || {}; writable(settings, context.schoolYear);
       fail(data && sameData(data, expected), 409, 'Bài nộp vừa thay đổi. Giữ bản nháp để đối chiếu.'); teacherScope(actor, data);
       fail(['schoolYear', 'schoolCode', 'grade', 'subject', 'lesson'].every(key => data[key] === context[key]), 403, 'Bài nộp không thuộc phạm vi.');
+      const marks = review.teacherAnnotations === undefined ? {} : { teacherAnnotations: validateEssayAnnotations(review.teacherAnnotations, data) };
       let status = 'noTarget';
       if (scorebook) {
         fail(scorebook.key === configuredScoreKey(data), 403, 'Cột điểm không khớp cấu hình của bài.');
@@ -235,9 +246,10 @@ export function createDataService({ store, appId, now = Date.now, verifySubmissi
           writeScoreAudit(tx, { store, appId, actor, bookId: scorebook.documentId, scope: scorebook.metadata, before: book, after: { edits: { ...book.edits, ...next.edits }, scoreSources: { ...book.scoreSources, ...next.scoreSources } }, keys: [scorebook.key], createdAt: now(), reason: 'teacher-review' });
         }
       }
-      tx.set(target, { teacherScore: score, teacherMaxScore: maximum, teacherComment: String(review.teacherComment || '').slice(0, 10000), status: 'teacher_reviewed', reviewedAt: now(), reviewedBy: actor.uid, scoreSync: { status } },
-        { mergeFields: ['teacherScore', 'teacherMaxScore', 'teacherComment', 'status', 'reviewedAt', 'reviewedBy', 'scoreSync'] });
-      return { status };
+      const reviewedAt = now();
+      const reviewFields = { ...normalized, teacherComment: studentEssayComment(review.teacherComment), ...marks, status: 'teacher_reviewed', reviewedAt, reviewedBy: actor.uid, scoreSync: { status } };
+      tx.set(target, reviewFields, { mergeFields: Object.keys(reviewFields) });
+      return { status, reviewedAt };
     });
   }
   async function aiDraft(actor, { id, fileId, runId, patch }) {

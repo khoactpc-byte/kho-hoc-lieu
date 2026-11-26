@@ -80,7 +80,8 @@ export function planClassNormalization(snapshot) {
 }
 
 export function attendanceDocumentId(rows, { schoolYear, schoolCode, className, date }) {
-  const matches = rows.filter(row => row.schoolYear === schoolYear && row.date === date && row.className === className && getStudentSchoolCode(row) === schoolCode);
+  const normalizedTarget = normalizeSchoolClassName(className);
+  const matches = rows.filter(row => row.schoolYear === schoolYear && row.date === date && normalizeSchoolClassName(row.className) === normalizedTarget && getStudentSchoolCode(row) === schoolCode);
   if (matches.length > 1) throw new Error('Có nhiều bảng điểm danh cùng lớp/ngày; cần đối chiếu trước khi sửa.');
   return matches[0]?.id || `${schoolYear}_${date}_${schoolCode && schoolCode !== DEFAULT_SCHOOL_CODE ? `${schoolCode}_` : ''}K${className}`;
 }

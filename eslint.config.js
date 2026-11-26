@@ -12,7 +12,7 @@ export default defineConfig([
     'backup_corrupted/**'
   ]),
   {
-    files: ['src/**/*.{js,jsx}', 'test/**/*.{js,jsx}', 'netlify/**/*.mjs', 'scripts/*.mjs', '*.config.js'],
+    files: ['src/**/*.{js,jsx}', 'test/**/*.{js,jsx}', 'netlify/**/*.mjs', 'cloudflare/**/*.mjs', 'scripts/*.mjs', '*.config.js'],
     extends: [js.configs.recommended, reactRefresh.configs.vite],
     plugins: { 'react-hooks': reactHooks },
     rules: {
@@ -28,7 +28,7 @@ export default defineConfig([
     languageOptions: { globals: globals.browser }
   },
   {
-    files: ['test/**/*.{js,jsx}', 'netlify/**/*.mjs', 'scripts/*.mjs', '*.config.js'],
+    files: ['test/**/*.{js,jsx}', 'netlify/**/*.mjs', 'cloudflare/**/*.mjs', 'scripts/*.mjs', '*.config.js'],
     languageOptions: { globals: globals.node }
   }
 ]);

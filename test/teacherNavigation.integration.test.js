@@ -52,7 +52,7 @@ test('teachers can choose their second assigned subject, return to the picker an
     assert.equal(button('Ngữ Văn'), undefined, 'only assigned subjects are offered');
     await click('HĐTT');
     assert.equal(scope(), '6|HĐTT|-');
-    assert.deepEqual([...page.document.querySelectorAll('select option')].map(element => element.value), ['HĐTT', 'Toán']);
+    assert.deepEqual([...page.document.querySelectorAll('select option')].map(element => element.value), ['Toán', 'HĐTT']);
     await click('Tuần 5');
     await choose('Toán');
     assert.equal(scope(), '6|Toán|-', 'switching to the second subject clears the previous week');

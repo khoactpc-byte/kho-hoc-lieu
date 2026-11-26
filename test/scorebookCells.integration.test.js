@@ -123,13 +123,15 @@ test('scorebook cells, quick drafts and quiz reset use the actual services', asy
       records.set(essay, expected);
       const options = { id: 'essay', expected, context, review: { teacherScore: '8', teacherMaxScore: '10', teacherComment: 'Good' },
         scorebook: { documentId: 'book', metadata, key: 'essay-score' } };
-      await assert.rejects(service.reviewHandwrittenSubmission({ ...options, review: { ...options.review, teacherScore: '' } }), /Điểm phải/);
+      await assert.rejects(service.reviewHandwrittenSubmission({ ...options, review: { ...options.review, teacherScore: '' } }), /Điểm chấm không hợp lệ/);
       failCommit = true;
       await assert.rejects(service.reviewHandwrittenSubmission(options), /commit failed/);
       assert.deepEqual(records.get(essay), expected); assert.equal(records.get(path).edits['essay-score'], undefined);
       assert.equal((await service.reviewHandwrittenSubmission(options)).status, 'written');
       assert.equal(records.get(essay).status, 'teacher_reviewed'); assert.equal(records.get(path).edits['essay-score'], '8.0');
       await assert.rejects(service.reviewHandwrittenSubmission(options), /vừa thay đổi/);
+      assert.equal((await service.reviewHandwrittenSubmission({...options,expected:records.get(essay),review:{teacherAssessment:'A+',teacherComment:'Đúng đầy đủ'}})).status,'noTarget');
+      assert.equal(records.get(essay).teacherScore,null);assert.equal(records.get(essay).teacherAssessment,'A+');assert.equal(records.get(path).edits['essay-score'],'8.0');
       const request = { id: 'essay', fileId: 'file', context, patch: { aiStatus: 'grading', aiStartedAt: Date.now() } };
       const runId = await service.updateAiGrading(request);
       await assert.rejects(service.updateAiGrading(request), /đang được chấm/);

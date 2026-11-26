@@ -21,7 +21,7 @@ async function buildOfflineWorkspace(outfile) {
 
 }
 
-test('historical rosters and scores stay available while transcript printing starts at the chosen year', async () => {
+test('transcripts automatically start in 2025 and earlier years are enabled only through settings', async () => {
   const directory = await mkdtemp(resolve('node_modules/.historical-transcript-test-'));
   const page = new JSDOM('<div id="root"></div>', { url: 'http://localhost' }).window;
   const previous = Object.fromEntries(['window', 'document', 'requestAnimationFrame', 'IS_REACT_ACT_ENVIRONMENT'].map(key => [key, globalThis[key]]));
@@ -38,23 +38,61 @@ test('historical rosters and scores stay available while transcript printing sta
   try {
     const outfile = join(directory, 'workspace.mjs'); await buildOfflineWorkspace(outfile);
     const { default: Workspace } = await import(pathToFileURL(outfile));
-    const props = { grade: '9', currentSchoolYear: '2025-2026', initialMode: 'transcript', students: [student], user: { uid: 'fixture' } };
+    const props = { grade: '9', currentSchoolYear: '2025-2026', initialMode: 'transcript', students: [student], principalName: 'Giám đốc hiện tại', user: { uid: 'fixture' } };
     await act(async () => root.render(React.createElement(Workspace, props)));
     const body = page.document;
     const button = text => [...body.querySelectorAll('button')].find(item => item.textContent.trim() === text);
-    const select = async (label, value) => act(async () => {
-      const input = body.querySelector(`select[aria-label="${label}"]`); assert.ok(input, label);
-      input.value = value; input.dispatchEvent(new page.Event('change', { bubbles: true }));
-    });
     const text = () => body.querySelector('.transcript-print-root').textContent;
-    assert.equal(body.querySelector('select[aria-label="Học bạ từ năm học"]').value, '2025-2026');
+    assert.equal(body.querySelector('select[aria-label="Ghi kết quả từ năm"]'), null);
+    assert.equal(button('In riêng năm 2023–2024 / 2024–2025'), undefined);
     assert.match(text(), /2025\s*-\s*2026/); assert.doesNotMatch(text(), /2024\s*-\s*2025/);
     assert.match(text(), /8\.8/); assert.doesNotMatch(text(), /7\.7/);
-    await select('Học bạ từ năm học', '2023-2024');
+    await act(async () => root.render(React.createElement(Workspace, { ...props, transcriptFirstSchoolYear: '2023-2024' })));
     assert.match(text(), /2023\s*-\s*2024/); assert.match(text(), /2024\s*-\s*2025/); assert.match(text(), /7\.7/);
     await act(async () => button('In học bạ').click());
-    await select('In từ năm học', '2025-2026');
-    assert.equal(page.localStorage.getItem('khl-transcript-start-year-v1'), '2025-2026');
+    assert.equal(body.querySelector('select[aria-label="In từ năm học"]'), null);
+    const oldYearSelect = [...body.querySelectorAll('select')].find(input =>
+      [...input.options].some(option => /2024\s*-\s*2025/.test(option.value) && option.textContent.includes('lớp')));
+    assert.ok(oldYearSelect);
+    await act(async () => { oldYearSelect.value = [...oldYearSelect.options].find(option => /2024\s*-\s*2025/.test(option.value)).value; oldYearSelect.dispatchEvent(new page.Event('change', { bubbles: true })); });
+    assert.ok([...body.querySelectorAll('input[type="radio"]')].find(input => input.checked)?.closest('label')?.textContent.includes('một năm học'));
+    const oldCover = [...body.querySelectorAll('label')].find(label => label.textContent.includes('In 3 trang đầu')).querySelector('input');
+    await act(async () => oldCover.click());
+    let oldHtml = '';
+    page.open = () => ({ document: { open() {}, close() {}, write(value) { oldHtml = value; } }, focus() {}, close() {} });
+    await act(async () => button('Mở cửa sổ in').click());
+    assert.match(oldHtml, /2024\s*-\s*2025/);
+    assert.match(oldHtml, /7\.7/, 'reprint reads the archived year score');
+    assert.doesNotMatch(oldHtml, /8\.8|2025\s*-\s*2026/, 'reprint excludes newer year results');
+    assert.match(oldHtml, /Xác nhận của giáo viên chủ nhiệm/);
+    const printedOldYear = new JSDOM(oldHtml).window;
+    assert.doesNotMatch(printedOldYear.document.body.textContent, /Em có ý thức học tập tốt|Em hoàn thành tốt nhiệm vụ học tập/, 'no invented old-year teacher comment');
+    assert.doesNotMatch(printedOldYear.document.body.textContent, /Giám đốc hiện tại/, 'current signer is not applied to an old year');
+    printedOldYear.close();
+    await act(async () => button('In học bạ').click());
+    const blankYearSelect = [...body.querySelectorAll('select')].find(input =>
+      [...input.options].some(option => /2023\s*-\s*2024/.test(option.value) && option.textContent.includes('lớp')));
+    assert.ok(blankYearSelect);
+    await act(async () => {
+      blankYearSelect.value = [...blankYearSelect.options].find(option => /2023\s*-\s*2024/.test(option.value)).value;
+      blankYearSelect.dispatchEvent(new page.Event('change', { bubbles: true }));
+    });
+    await act(async () => [...body.querySelectorAll('label')].find(label => label.textContent.includes('In 3 trang đầu')).querySelector('input').click());
+    oldHtml = '';
+    await act(async () => button('Mở cửa sổ in').click());
+    assert.match(oldHtml, /2023\s*-\s*2024/);
+    assert.doesNotMatch(oldHtml, /7\.7|8\.8|2024\s*-\s*2025|2025\s*-\s*2026/);
+    const printedBlankYear = new JSDOM(oldHtml).window;
+    const oldYearTables = [...printedBlankYear.document.querySelectorAll('table')];
+    const oldEvaluation = oldYearTables.find(table => table.textContent.includes('Tổng số'));
+    assert.ok(oldEvaluation);
+    const assessmentRows = [...oldEvaluation.querySelectorAll('tbody tr')].slice(2).map(row => row.textContent).join(' ');
+    assert.doesNotMatch(assessmentRows, /Tốt|Khá|Không/, 'missing attendance never fabricates conduct or absence');
+    assert.doesNotMatch(oldHtml, /Giám đốc hiện tại/);
+    printedBlankYear.close();
+    await act(async () => button('In học bạ').click());
+    await act(async () => root.render(React.createElement(Workspace, props)));
+    await act(async () => [...body.querySelectorAll('input[type="radio"]')].find(input => input.closest('label')?.textContent.includes('In tất cả')).click());
     const cover = [...body.querySelectorAll('label')].find(label => label.textContent.includes('In 3 trang đầu')).querySelector('input');
     await act(async () => cover.click());
     let html = '';
@@ -65,7 +103,62 @@ test('historical rosters and scores stay available while transcript printing sta
     await act(async () => root.render(React.createElement(Workspace, { ...props, grade: '8', currentSchoolYear: '2024-2025' })));
     assert.match(body.querySelector('.scorebook-print-root').textContent, /LỚP 8A/);
     assert.match(body.querySelector('.scorebook-print-root').textContent, /2024/);
-    assert.equal(page.localStorage.getItem('khl-transcript-start-year-v1'), '2025-2026', 'managing old scorebooks does not change the transcript start year');
+    assert.equal(page.localStorage.getItem('khl-transcript-start-year-v1'), null, 'transcript year policy is no longer a browser preference');
+  } finally {
+    await act(async () => root.unmount()); page.close(); delete globalThis.__scorebookFixtures;
+    for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete globalThis[key]; else globalThis[key] = value; }
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('settings enable archived 2023 and 2024 scores; old browser preferences cannot change the policy', async () => {
+  const directory = await mkdtemp(resolve('node_modules/.old-year-transcript-test-'));
+  const page = new JSDOM('<div id="root"></div>', { url: 'http://localhost' }).window;
+  const previous = Object.fromEntries(['window', 'document', 'requestAnimationFrame', 'IS_REACT_ACT_ENVIRONMENT'].map(key => [key, globalThis[key]]));
+  Object.assign(globalThis, { window: page, document: page.document, requestAnimationFrame: callback => callback(), IS_REACT_ACT_ENVIRONMENT: true });
+  page.localStorage.setItem('khl-transcript-start-year-v1', '2026-2027');
+  const sourceFile = 'so diem 9pc tmt 2025-2026 MAU.xlsx';
+  const students = ['2023-2024', '2024-2025'].map((schoolYear, index) => ({ id: `old-${index}`, studentKey: 'stable-old', accessCode: 'HS23701', fullName: 'Học Sinh Năm Cũ', schoolYear, className: `${7 + index}A`, grade: String(7 + index), entryGrade: '7', enrollmentYear: '2023-2024', schoolCode: 'NAN' }));
+  const books = students.map((student, index) => {
+    const scope = { schoolYear: student.schoolYear, grade: student.grade, schoolCode: 'NAN', sourceFile };
+    return { ...scope, id: scorebookDocumentId(scope), edits: {
+      [studentEditKey('custom:hkiScore:0:r0:s6', student)]: index ? '6.3' : '7.7',
+      [studentEditKey('custom:hkiiScore:0:r0:s6', student)]: index ? '6.3' : '8.0'
+    } };
+  });
+  globalThis.__scorebookFixtures = { books, reads: [] };
+  const root = createRoot(page.document.getElementById('root'));
+  try {
+    const outfile = join(directory, 'workspace.mjs'); await buildOfflineWorkspace(outfile);
+    const { default: Workspace } = await import(pathToFileURL(outfile));
+    const props = { students, initialMode: 'transcript', transcriptFirstSchoolYear: '2023-2024', user: { uid: 'fixture' } };
+    const renderYear = index => act(async () => root.render(React.createElement(Workspace, { ...props, currentSchoolYear: students[index].schoolYear, grade: students[index].grade })));
+    const body = page.document;
+    const checkYear = (year, expected) => {
+      const start = body.querySelector('select[aria-label="Ghi kết quả từ năm"]');
+      assert.equal(start, null, 'no start-year control in the transcript sidebar');
+      const root = body.querySelector('.transcript-print-root');
+      const subject = [...root.querySelectorAll('tr')].find(row => row.cells[0]?.textContent === 'Ngữ văn');
+      assert.ok(subject, 'result pages follow the cover pages');
+      assert.equal(subject.cells[1].textContent, year === '2024-2025' ? '7.7' : expected);
+      if (year === '2024-2025') assert.equal([...root.querySelectorAll('tr')].filter(row => row.cells[0]?.textContent === 'Ngữ văn')[1].cells[1].textContent, expected);
+      assert.equal(page.localStorage.getItem('khl-transcript-start-year-v1'), '2026-2027', 'viewing an archive preserves the preferred start year for newer books');
+    };
+    await renderYear(1); checkYear('2024-2025', '6.3');
+    await renderYear(0); checkYear('2023-2024', '7.7');
+    assert.doesNotMatch(body.querySelector('.transcript-print-root').textContent, /6\.3/);
+    await act(async () => [...body.querySelectorAll('button')].find(button => button.textContent.trim() === 'In học bạ').click());
+    const cover = [...body.querySelectorAll('label')].find(label => label.textContent.includes('In 3 trang đầu')).querySelector('input');
+    await act(async () => cover.click());
+    let html = '';
+    page.open = () => ({ document: { open() {}, close() {}, write(value) { html = value; } }, focus() {}, close() {} });
+    await act(async () => [...body.querySelectorAll('button')].find(button => button.textContent.trim() === 'Mở cửa sổ in').click());
+    const printed = new JSDOM(html).window;
+    const printedText = printed.document.body.textContent;
+    assert.match(printedText, /7\.7/);
+    assert.doesNotMatch(printedText, /6\.3|2024\s*-\s*2025|2026\s*-\s*2027/);
+    printed.close();
+    assert.deepEqual(books[0].edits[studentEditKey('custom:hkiScore:0:r0:s6', students[0])], '7.7');
   } finally {
     await act(async () => root.unmount()); page.close(); delete globalThis.__scorebookFixtures;
     for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete globalThis[key]; else globalThis[key] = value; }
@@ -266,3 +359,4 @@ test('historical workspace discovers unassigned records and reads the original s
     await rm(directory, { recursive: true, force: true });
   }
 });
+

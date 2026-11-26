@@ -36,7 +36,7 @@ test('identity bridge isolates app users and omits future student profiles from 
       const payload = JSON.parse(options.body);
       return { ok: true, json: async () => payload.action === 'getSessionIdentity'
         ? { status: 'success', identity: { role: 'teacher', teacherId: 'teacher/with punctuation', schoolCode: 'NAN', grades: ['6'], subjects: ['Toán'], sessionVersion: 1, expiresAt: Date.now() + 3600000 } }
-        : { status: 'success', studentSessionToken: 'fixture-session', expiresAt: Date.now() + 3600000 } };
+        : { status: 'success', studentSessionToken: 'fixture-session', studentProfile: { accountVersion: 0 }, expiresAt: Date.now() + 3600000 } };
     };
     const outfile = join(directory, 'bridge.mjs');
     await build({ entryPoints: ['netlify/functions/identity.mjs'], outfile, bundle: true, platform: 'node', format: 'esm', packages: 'external',
@@ -49,7 +49,7 @@ test('identity bridge isolates app users and omits future student profiles from 
       } }] });
     const { handler } = await import(pathToFileURL(outfile));
     const login = async kind => {
-      const response = await handler({ httpMethod: 'POST', body: JSON.stringify({ kind, accessCode: 'HS001', staffSessionToken: 'fixture' }) });
+      const response = await handler({ httpMethod: 'POST', body: JSON.stringify({ kind, accessCode: 'HS001', password: 'fixture-password', staffSessionToken: 'fixture' }) });
       assert.equal(response.statusCode, 200);
       return tokens.at(-1);
     };

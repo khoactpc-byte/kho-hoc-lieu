@@ -37,7 +37,7 @@ function PdfPage({ pdf, page, onReady, onError, onDimensions }) {
 
 export default function EssaySubmissionViewer({ submission, value, onChange, disabled = false, loadFile = loadEssaySubmissionFile, toolbarTarget, toolsOpen = true, reviewStamp }) {
   const [source,setSource]=useState(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[progress,setProgress]=useState(0),[attempt,setAttempt]=useState(0);
-  const [page,setPage]=useState(1),[zoom,setZoom]=useState('fit'),[ready,setReady]=useState(false);
+  const [page,setPage]=useState(1),[zoom,setZoom]=useState(()=>!onChange && typeof window!=='undefined' && window.innerWidth>0 && window.innerWidth<640?'width':'fit'),[ready,setReady]=useState(false);
   const scrollRef=useRef(null),[viewport,setViewport]=useState({width:0,height:0});
   const [rotations,setRotations]=useState({}),[dimensions,setDimensions]=useState({width:1,height:1});
   const [crops,setCrops]=useState({}),[cropping,setCropping]=useState(false),[cropSelection,setCropSelection]=useState(null);

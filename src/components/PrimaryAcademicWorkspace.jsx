@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, onSnapshot, query, where } from '../services/coreFirestore';
 import { BookOpen, Download, Printer, Save, X } from 'lucide-react';
 import { appId, db } from '../config/firebase';
 import { useScorebookDraft } from '../hooks/useScorebookDraft';
@@ -175,7 +175,7 @@ export default function PrimaryAcademicWorkspace({ grade = '1', initialMode = 's
         })}
       </div>}
     </div>
-    {showLegacy && <Suspense fallback={<p>Đang mở sổ đã lưu…</p>}><LegacyWorkspace grade={grade} allowedGrades={educationGrades('primary')} currentSchoolYear={currentSchoolYear} initialSchoolCode={schoolCode}
+    {showLegacy && <Suspense fallback={<p>Đang mở sổ đã lưu…</p>}><LegacyWorkspace grade={grade} allowedGrades={educationGrades('primary')} lockedSchool={lockedSchool} currentSchoolYear={currentSchoolYear} initialSchoolCode={schoolCode}
       students={students} user={user} principalName={principalName} nanTeachers={nanTeachers} tqkTeachers={tqkTeachers} classTeacherAssignments={classTeacherAssignments}
       draftDocuments={draftDocuments} onGradeChange={onGradeChange} onClose={() => setShowLegacy(false)} showNotification={showNotification} /></Suspense>}
   </div>;

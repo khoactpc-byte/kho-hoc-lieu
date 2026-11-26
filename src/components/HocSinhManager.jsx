@@ -1,3 +1,5 @@
+import StudentEthnicitySelect from './StudentEthnicitySelect';
+import { additionalStudentProfileValues, assertStudentIdentityFields } from '../utils/studentIdentityFields';
 import useStudentProfileLocations from '../hooks/useStudentProfileLocations';
 import useSingleRowToolbar from '../hooks/useSingleRowToolbar';
 import useNarrowScreen from '../hooks/useNarrowScreen';
@@ -38,7 +40,7 @@ import { sameData } from '../utils/dataEquality';
 import { sanitizeHtml } from '../utils/safeHtml';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { collection, getDocsFromServer, onSnapshot, query as firestoreQuery, where } from 'firebase/firestore';
+import { collection, getDocsFromServer, onSnapshot, query as firestoreQuery, where } from '../services/coreFirestore';
 import {
   Users,
   ArrowDownAZ,
@@ -76,12 +78,12 @@ import { appId, db } from '../config/firebase';
 import { IMAGE_DRIVE_FOLDER_ID, postAppsScript } from '../utils/helpers';
 import { compareSchoolRosterStudents, getSchoolName, getStudentEntryGrade, getStudentSchoolCode, normalizeSchoolCode, normalizeSchoolYearKey, promoteSchoolClassName, SCHOOL_OPTIONS } from '../utils/schoolClasses';
 import { findDropoutContinuation } from '../utils/studentJourney';
-import scorebookTemplate from '../data/scorebookTemplate.json';
+import { SCOREBOOK_SOURCE_FILE } from '../config/scorebookDomain';
 import StudentProfileSections from './StudentProfileSections';
 import StudentProfileHistory from './StudentProfileHistory';
 import StudentFilterDropdown from './StudentFilterDropdown';
 import StudentSearchDialog from './StudentSearchDialog';
-import { EMPTY_STUDENT_SEARCH, matchesStudentSearch, studentSearchDate } from '../utils/studentSearch';
+import { EMPTY_STUDENT_SEARCH, matchesStudentSearch, studentSearchAge, studentSearchDate } from '../utils/studentSearch';
 import StudentUtilitiesMenu from './StudentUtilitiesMenu';
 import StudentProfileReminderDialog from './StudentProfileReminderDialog';
 import { belongsToEducationLevel, educationGrades, educationLabel } from '../utils/educationLevels';
@@ -104,7 +106,9 @@ const STUDENT_FIELDS = [
   { key: 'hometownProvince', label: 'Tỉnh quê quán' },
   { key: 'hometownDistrict', label: 'Huyện quê quán' },
   { key: 'hometownWard', label: 'Xã quê quán' },
-  { key: 'identityCode', label: 'Mã định danh' },
+  { key: 'ethnicity', label: 'Dân tộc', type: 'ethnicity' },
+  { key: 'identityCode', label: 'Mã định danh (CCCD)' },
+  { key: 'identityIssueDate', label: 'Ngày cấp CCCD', type: 'date' },
   { key: 'phone', label: 'Số điện thoại' },
   { key: 'schoolCode', label: 'Cơ sở' },
   { key: 'classSuffix', label: 'Ký hiệu lớp' },
@@ -122,16 +126,19 @@ const STUDENT_FIELDS = [
   { key: 'fatherBirthYear', label: 'Năm sinh cha' },
   { key: 'fatherJob', label: 'Nghề nghiệp cha' },
   { key: 'fatherPhone', label: 'SĐT cha' },
+  { key: 'fatherIdentityCode', label: 'CCCD/CMND cha' },
   { key: 'motherName', label: 'Tên mẹ' },
   { key: 'motherBirthYear', label: 'Năm sinh mẹ' },
   { key: 'motherJob', label: 'Nghề nghiệp mẹ' },
   { key: 'motherPhone', label: 'SĐT mẹ' },
+  { key: 'motherIdentityCode', label: 'CCCD/CMND mẹ' },
   { key: 'temporaryStatus', label: 'Tình trạng tạm trú' },
   { key: 'transport', label: 'Đi xe' },
   { key: 'birthCertificateUrl', label: 'Link ảnh Khai sinh', type: 'link' },
   { key: 'identityCardUrl', label: 'Link ảnh Căn cước', type: 'link' },
   { key: 'transcriptUrl', label: 'Link ảnh Học bạ', type: 'link' },
   { key: 'portraitUrl', label: 'Link ảnh thẻ', type: 'link' },
+  { key: 'residenceDocumentUrl', label: 'Link ảnh cư trú / VNeID', type: 'link' },
   { key: 'hocLucLop6', label: 'Học lực lớp 6' },
   { key: 'hanhKiemLop6', label: 'Hạnh kiểm lớp 6' },
   { key: 'hocLucLop7', label: 'Học lực lớp 7' },
@@ -156,7 +163,9 @@ const ADMIN_EDIT_FIELD_ORDER = [
   'hometownProvince',
   'hometownDistrict',
   'hometownWard',
+  'ethnicity',
   'identityCode',
+  'identityIssueDate',
   'phone',
   'schoolName',
   'schoolCode',
@@ -176,10 +185,12 @@ const ADMIN_EDIT_FIELD_ORDER = [
   'fatherBirthYear',
   'fatherJob',
   'fatherPhone',
+  'fatherIdentityCode',
   'motherName',
   'motherBirthYear',
   'motherJob',
   'motherPhone',
+  'motherIdentityCode',
   'temporaryStatus',
   'transport',
   'hocLucLop6',
@@ -192,7 +203,7 @@ const ADMIN_EDIT_FIELD_ORDER = [
   'hanhKiemLop9'
 ];
 
-const DOCUMENT_FIELD_KEYS = new Set(['birthCertificateUrl', 'identityCardUrl', 'transcriptUrl', 'portraitUrl']);
+const DOCUMENT_FIELD_KEYS = new Set(['birthCertificateUrl', 'identityCardUrl', 'transcriptUrl', 'portraitUrl', 'residenceDocumentUrl']);
 const STUDENT_FIELD_LABELS = Object.fromEntries(STUDENT_FIELDS.map(field => [field.key, field.label]));
 const ACADEMIC_RESULT_FIELD_KEYS = new Set([
   'hocLucLop6',
@@ -213,9 +224,11 @@ const STUDENT_SEARCH_FIELDS = [
       : /^(father|mother)/.test(field.key) ? 'Phụ huynh' : studentProfileSection(field.key) === 'address' ? 'Địa chỉ' : 'Thông tin học sinh'
   })),
   { key: 'birthYear', label: 'Năm sinh', type: 'number', group: 'Thông tin học sinh' },
+  { key: 'age', label: 'Độ tuổi', type: 'number', group: 'Thông tin học sinh' },
   { key: 'accessCode', label: 'Mã học sinh', group: 'Thông tin học sinh' }
 ];
-const studentSearchValue = (student, field) => {
+const studentSearchValue = (student, field, schoolYear) => {
+  if (field.key === 'age') return studentSearchAge(student.birthDate, schoolYear);
   if (field.key === 'birthYear') {
     const date = studentSearchDate(student.birthDate);
     return date == null ? '' : Math.floor(date / 10000);
@@ -314,14 +327,16 @@ const IMAGE_ONLY_VISIBLE_COLUMNS = [
   'birthCertificateUrl',
   'identityCardUrl',
   'transcriptUrl',
-  'portraitUrl'
+  'portraitUrl',
+  'residenceDocumentUrl'
 ];
 
 const IMAGE_PREVIEW_FIELD_LABELS = {
   birthCertificateUrl: 'Khai sinh',
   identityCardUrl: 'Căn cước',
   transcriptUrl: 'Học bạ',
-  portraitUrl: 'Ảnh thẻ'
+  portraitUrl: 'Ảnh thẻ',
+  residenceDocumentUrl: 'Cư trú / VNeID'
 };
 
 const MOBILE_VISIBLE_COLUMNS = [
@@ -392,6 +407,14 @@ const HEADER_MAP = {
   'giới tính': 'gender',
   'ma hoc sinh': 'accessCode',
   'mã học sinh': 'accessCode',
+  'dan toc': 'ethnicity',
+  'ngay cap': 'identityIssueDate',
+  'ngay cap cccd': 'identityIssueDate',
+  'cccd hoac cmnd cha': 'fatherIdentityCode',
+  'cccd/cmnd cha': 'fatherIdentityCode',
+  'cccd hoac cmnd me': 'motherIdentityCode',
+  'cccd/cmnd me': 'motherIdentityCode',
+  'link anh cu tru': 'residenceDocumentUrl',
   'ma dinh danh': 'identityCode',
   'mã định danh': 'identityCode',
   'so dien thoai': 'phone',
@@ -507,6 +530,7 @@ const emptyStudent = {
   birthDate: '',
   gender: '',
   identityCode: '',
+  ...additionalStudentProfileValues(),
   phone: '',
   schoolName: '',
   schoolCode: '',
@@ -612,6 +636,7 @@ const registrationToStudentData = (registration = {}, currentSchoolYear = '') =>
   gender: pickText(registration.gender, registration.gioiTinh),
   accessCode: pickText(registration.accessCode, registration.maHocSinh).toUpperCase().replace(/\s/g, ''),
   identityCode: pickText(registration.identityCode, registration.maDinhDanh).replace(/^'/, ''),
+  ...additionalStudentProfileValues(registration),
   phone: pickText(registration.phone, registration.soDienThoai).replace(/^'/, ''),
   schoolName: pickText(registration.schoolName, registration.coSoDangKy, registration.school),
   schoolCode: pickText(registration.schoolCode, registration.maCoSo, registration.schoolKey, registration.coSoDangKy),
@@ -673,7 +698,7 @@ const registrationToStudentData = (registration = {}, currentSchoolYear = '') =>
 };
 
 const normalizeStudentRecord = (student = {}, fallbackSchoolYear = '') => {
-  const normalized = { ...student };
+  const normalized = { ...student, ...additionalStudentProfileValues(student) };
   Object.keys(emptyStudent).forEach(key => {
     if (key === 'isClassLeader') {
       normalized.isClassLeader = Boolean(student.isClassLeader);
@@ -685,7 +710,7 @@ const normalizeStudentRecord = (student = {}, fallbackSchoolYear = '') => {
         : {};
       return;
     }
-    normalized[key] = safePlainValue(student[key] ?? emptyStudent[key]);
+    normalized[key] = safePlainValue(normalized[key] ?? emptyStudent[key]);
   });
   normalized.id = safePlainValue(student.id);
   normalized.previousStudentId = safePlainValue(student.previousStudentId);
@@ -1271,6 +1296,7 @@ const toSheetStudentParams = (student = {}, schoolYear = '') => ({
   repairStudentRecordId: student.sheetSync?.repairStudentRecordId || '',
   accessCode: student.accessCode || student.studentCode || '',
   identityCode: String(student.identityCode || '').replace(/^'/, ''),
+  ...additionalStudentProfileValues(student),
   fullName: student.fullName || '',
   birthDate: formatDisplayDate(student.birthDate || ''),
   gender: student.gender || '',
@@ -1348,7 +1374,8 @@ const STUDENT_DOCUMENTS = [
   { key: 'portraitUrl', label: 'Ảnh thẻ', filename: 'anh_the', accept: 'image/*', multiple: false },
   { key: 'birthCertificateUrl', label: 'Khai sinh', filename: 'khai_sinh', accept: 'image/*,application/pdf', multiple: true },
   { key: 'identityCardUrl', label: 'Căn cước', filename: 'can_cuoc', accept: 'image/*,application/pdf', multiple: true },
-  { key: 'transcriptUrl', label: 'Học bạ', filename: 'hoc_ba', accept: 'image/*,application/pdf', multiple: true }
+  { key: 'transcriptUrl', label: 'Học bạ', filename: 'hoc_ba', accept: 'image/*,application/pdf', multiple: true },
+  { key: 'residenceDocumentUrl', label: 'Giấy xác nhận cư trú / VNeID', filename: 'cu_tru_vneid', accept: 'image/*', multiple: true }
 ];
 
 const MISSING_INFO_CHECK_FIELDS = [
@@ -1472,6 +1499,7 @@ export default function HocSinhManager({ students = [], educationLevel = '', con
   const [showSearch, setShowSearch] = useState(false);
   const [studentSearch, setStudentSearch] = useState(EMPTY_STUDENT_SEARCH);
   const studentSearchFields = useMemo(() => STUDENT_SEARCH_FIELDS.filter(field => !(educationLevel === 'primary' && ACADEMIC_RESULT_FIELD_KEYS.has(field.key))), [educationLevel]);
+  const getStudentSearchValue = useCallback((student, field) => studentSearchValue(student, field, currentSchoolYear || systemSchoolYear), [currentSchoolYear, systemSchoolYear]);
   const searchButtonRef = useRef(null);
   const toolbarRef = useSingleRowToolbar();
   const [studentTab, setStudentTab] = useState(initialTab === 'countStats' ? 'current' : (initialTab || 'current'));
@@ -1770,7 +1798,7 @@ export default function HocSinhManager({ students = [], educationLevel = '', con
       snapshot.docs.forEach(item => {
         const data = item.data() || {};
         if (data.campusNormalization?.archivedTo) return;
-        if (String(data.sourceFile || '') !== String(scorebookTemplate.sourceFile || '')) return;
+        if (String(data.sourceFile || '') !== SCOREBOOK_SOURCE_FILE) return;
         const gradeKey = String(data.grade || '').trim();
         const schoolYearKey = normalizeSchoolYearKey(data.schoolYear || '');
         if (!gradeKey || !schoolYearKey) return;
@@ -2003,7 +2031,7 @@ export default function HocSinhManager({ students = [], educationLevel = '', con
       const schoolCode = getStudentSchoolCode(student);
       const rowsInGrade = studentsByGrade.get(`${schoolCode}__${grade}`) || [];
       const rowIndex = rowsInGrade.findIndex(item => item.id === student.id);
-      const resolution = resolveScorebookDocument(academicScorebooks, { schoolYear: sourceSchoolYear, grade, schoolCode, sourceFile: scorebookTemplate.sourceFile });
+      const resolution = resolveScorebookDocument(academicScorebooks, { schoolYear: sourceSchoolYear, grade, schoolCode, sourceFile: SCOREBOOK_SOURCE_FILE });
       const scorebook = resolution.needsSelection ? null : resolution.document;
       const scorebookEdits = scorebook?.edits || {};
       const scorebookSummary = Number(grade) >= 6 ? scorebookYearSummary(scorebookEdits, student)
@@ -2424,7 +2452,7 @@ export default function HocSinhManager({ students = [], educationLevel = '', con
   const filteredStudents = useMemo(() => {
     const needle = normalizeSearch(query);
     return [...searchScopeRows
-      .filter(student => matchesStudentSearch(student, studentSearch, studentSearchFields, studentSearchValue))
+      .filter(student => matchesStudentSearch(student, studentSearch, studentSearchFields, getStudentSearchValue))
       .filter(student => {
         if (!needle) return true;
         return normalizeSearch([
@@ -2442,7 +2470,7 @@ export default function HocSinhManager({ students = [], educationLevel = '', con
         if (statusCompare !== 0) return statusCompare;
         return sortMode === 'fullName' ? compareVietnameseName(a, b) : compareClassThenName(a, b);
       });
-  }, [searchScopeRows, studentSearch, studentSearchFields, query, sortMode]);
+  }, [searchScopeRows, studentSearch, studentSearchFields, getStudentSearchValue, query, sortMode]);
 
   const issueStats = useMemo(() => {
     const rows = activeSourceRows
@@ -2496,7 +2524,7 @@ export default function HocSinhManager({ students = [], educationLevel = '', con
     openFilterKey === filterKey ? getFilterOptions(fieldKey) : (columnFilters[fieldKey] || [])
   ).map(option => ({ value: option, label: getColumnFilterOptionLabel(option) }));
 
-  const openCreate = () => { setProfileReadOnly(false); editingOriginal.current = null; setEditing({ ...emptyStudent, schoolYear: currentSchoolYear, enrollmentYear: String(new Date().getFullYear()) }); };
+  const openCreate = () => { setProfileReadOnly(false); editingOriginal.current = null; setEditing({ ...emptyStudent, schoolYear: currentSchoolYear, enrollmentYear: currentSchoolYear || String(new Date().getFullYear()) }); };
   const openEdit = (student) => { const original = students.find(item => item.id === student.id) || student; setProfileReadOnly(false); editingOriginal.current = original; setEditing(normalizeStudentRecord({ ...emptyStudent, ...original }, currentSchoolYear)); };
   const openView = (student) => { const original = students.find(item => item.id === student.id) || student; setProfileReadOnly(true); editingOriginal.current = original; setEditing(normalizeStudentRecord({ ...emptyStudent, ...original }, currentSchoolYear)); };
   useEffect(() => {
@@ -2976,6 +3004,7 @@ export default function HocSinhManager({ students = [], educationLevel = '', con
  setIsSaving(true);
  try {
   const original = editingOriginal.current;
+  assertStudentIdentityFields(editing);
   await assertStudentProfileAddressChanges({ draft: editing, current: original || {}, optionsByField: profileLocations.provinceOptions, editableFields: STUDENT_FIELDS, lookup: profileLocations.lookup });
   const linkedSource = original?.previousStudentId ? students.find(student => student.id === original.previousStudentId) : null;
   const collapseToPreviousYear = Boolean(original && linkedSource
@@ -4034,6 +4063,8 @@ export default function HocSinhManager({ students = [], educationLevel = '', con
         <span className="text-[10px] font-normal uppercase text-slate-400">{field.label}{field.required && !(field.key === 'className' && isDropped) ? ' *' : ''}</span>
         {profileLocations.fields[field.key] ? (
           <StudentProfileAddressSelect field={field} value={editing[field.key] || ''} state={profileLocations.fields[field.key]} disabled={profileReadOnly || isSaving} onChange={updateEditingField} className="border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-normal bg-white focus:outline-none focus:border-indigo-400 disabled:bg-slate-50" />
+        ) : field.key === 'ethnicity' ? (
+          <StudentEthnicitySelect value={editing.ethnicity || ''} disabled={profileReadOnly || isSaving} onChange={value => updateEditingField(field.key, value)} className="border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-normal bg-white" />
         ) : field.key === 'schoolCode' ? (
           <select disabled={profileReadOnly} value={normalizeSchoolCode(editing.schoolCode) || 'UNKNOWN'} onChange={(e) => updateEditingField(field.key, e.target.value)} className="border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-normal bg-white focus:outline-none focus:border-indigo-400">
             {SCHOOL_OPTIONS.map(school => <option key={school.code} value={school.code}>{school.name}</option>)}
@@ -4062,7 +4093,7 @@ export default function HocSinhManager({ students = [], educationLevel = '', con
             {ACADEMIC_RESULT_OPTIONS.map(option => <option key={option || '-'} value={option}>{option || '-'}</option>)}
           </select>
         ) : (
-          <input readOnly={profileReadOnly} value={editing[field.key] || ''} onChange={(e) => updateEditingField(field.key, e.target.value)} className="border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-normal focus:outline-none focus:border-indigo-400" />
+          <input type={field.key === 'identityIssueDate' ? 'date' : 'text'} readOnly={profileReadOnly} value={editing[field.key] || ''} onChange={(e) => updateEditingField(field.key, e.target.value)} className="border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-normal focus:outline-none focus:border-indigo-400" />
         )}
       </label>
     );
@@ -4391,10 +4422,14 @@ export default function HocSinhManager({ students = [], educationLevel = '', con
       )}
       {studentTab === 'profileRequests' ? (
         <div className="min-h-0 flex-1 overflow-y-auto p-2 sm:p-3 bg-white">
-          {PROFILE_INTAKE_ENABLED && <CloudProfileIntakePanel schoolYear={currentSchoolYear} educationLevel={educationLevel} fields={STUDENT_FIELDS} students={safeStudents} onApply={(row,current)=>applyProfileIntakeToCloud(row,{
+          {PROFILE_INTAKE_ENABLED && <CloudProfileIntakePanel schoolYear={currentSchoolYear} educationLevel={educationLevel} fields={STUDENT_FIELDS} students={safeStudents} onApply={(row,current,{signal})=>applyProfileIntakeToCloud(row,{
+            signal,
             isReadOnly:isReadOnlyStudentRecord,
             read:async()=>current,
-            validate:(draft,before)=>assertStudentProfileAddressChanges({draft,current:before,editableFields:STUDENT_FIELDS})
+            validate:(draft,before)=>{
+              if(!belongsToEducationLevel(draft,educationLevel))throw new Error('Hồ sơ thuộc cấp học khác. Chưa cập nhật.');
+              return assertStudentProfileAddressChanges({draft,current:before,editableFields:STUDENT_FIELDS});
+            }
           })} />}
           <ProfileFileCleanupQueue students={safeStudents} educationLevel={educationLevel} disabled={isSaving} syncStudent={syncPersistedStudent} showNotification={showNotification} />
           {(profileRequests.length > 0 || profileBatchStatus) && (
@@ -4807,7 +4842,7 @@ export default function HocSinhManager({ students = [], educationLevel = '', con
           </span>
         </div>
       </div>
-      {showSearch && createPortal(<StudentSearchDialog fields={studentSearchFields} rows={searchScopeRows} value={studentSearch} getValue={studentSearchValue}
+      {showSearch && createPortal(<StudentSearchDialog fields={studentSearchFields} rows={searchScopeRows} value={studentSearch} getValue={getStudentSearchValue} schoolYear={currentSchoolYear || systemSchoolYear}
         onClose={closeSearch} onApply={value => { setStudentSearch(value); setQuery(''); closeSearch(); }} />, document.body)}
       {studentSearch.rules.length > 0 && !showSearch && (
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-sky-100 bg-sky-50 px-3 py-1.5 text-xs text-sky-900">

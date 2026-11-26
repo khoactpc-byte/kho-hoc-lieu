@@ -6,10 +6,17 @@ import { PROFILE_DOCUMENT_FIELDS } from '../utils/profileDocumentFiles';
 import ProfileChangeTable from './ProfileChangeTable';
 
 const button='rounded border bg-white px-3 py-2 disabled:opacity-40';
-export default function CloudProfileIntakePanel({schoolYear,educationLevel,fields=[],students=[],onApply}){
+export default function CloudProfileIntakePanel(props){
+  return <ProfileIntakePanel key={JSON.stringify([props.schoolYear,props.educationLevel])} {...props} />;
+}
+
+function ProfileIntakePanel({schoolYear,educationLevel,fields=[],students=[],onApply}){
   const [state,setState]=useState({loading:true,rows:[],total:0}),[cursor,setCursor]=useState(0),[attempt,setAttempt]=useState(0),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
   const running=useRef(false);
-  useEffect(()=>{setCursor(0);},[schoolYear,educationLevel]);
+  const operation=useRef(null);
+  useEffect(()=>{const controller=new AbortController();operation.current=controller;return()=>controller.abort();},[]);
+  const requireActive=()=>{if(operation.current?.signal.aborted)throw new DOMException('Đã đóng hoặc đổi danh sách hồ sơ.','AbortError');};
+  const request=(action,payload)=>{requireActive();return requestProfileIntake(action,payload,{signal:operation.current?.signal});};
   useEffect(()=>{
     const controller=new AbortController();setState({loading:true,rows:[],total:0});
     requestProfileIntake('list',{schoolYear,level:educationLevel,cursor},{signal:controller.signal})
@@ -17,34 +24,43 @@ export default function CloudProfileIntakePanel({schoolYear,educationLevel,field
       .catch(error=>{if(!controller.signal.aborted)setState({loading:false,error:error.message,rows:[],total:0});});
     return()=>controller.abort();
   },[schoolYear,educationLevel,cursor,attempt]);
-  const replace=row=>setState(previous=>({...previous,rows:previous.rows.map(item=>item.id===row.id?row:item)}));
+  const replace=row=>{
+    requireActive();
+    setState(previous=>{
+      const resolved=previous.rows.some(item=>item.id===row.id && item.status==='pending' && row.status!=='pending');
+      return {...previous,total:Math.max(0,previous.total-Number(resolved)),nextCursor:previous.nextCursor==null?null:previous.nextCursor-Number(resolved),rows:previous.rows.map(item=>item.id===row.id?row:item)};
+    });
+  };
   const apply=async row=>{
     if(!onApply)throw new Error('Chưa kết nối được nơi cập nhật hồ sơ chính.');
     const current=students.find(item=>item.accessCode===row.accessCode && item.schoolYear===row.schoolYear && getStudentSchoolCode(item)===row.schoolCode);
-    const result=await onApply(row,current);
+    requireActive();
+    const result=await onApply(row,current,{signal:operation.current?.signal});
+    requireActive();
     if(!result?.saved)throw new Error('Chưa xác nhận được hồ sơ chính đã lưu.');
     if(result.request){replace(result.request);return result.request;}
-    const response=await requestProfileIntake('applied',{id:row.id,expectedHash:row.payloadHash,fields:result.fields});
+    const response=await request('applied',{id:row.id,expectedHash:row.payloadHash,fields:result.fields});
     replace(response.request);return response.request;
   };
   const decide=async(row,decision,field)=>{
-    const response=await requestProfileIntake('review',{id:row.id,expectedHash:row.payloadHash,expectedVersion:row.review?.version || 0,decision,field});
+    const response=await request('review',{id:row.id,expectedHash:row.payloadHash,expectedVersion:row.review?.version || 0,decision,field});
     replace(response.request);
     if(decision==='approve'){
       try{await apply(response.request);return 'Đã duyệt và lưu cập nhật hồ sơ trên Cloudflare.';}
-      catch(error){return `Đã ghi nhận quyết định duyệt trên Cloudflare, chưa áp dụng được cập nhật. ${error.message}`;}
+      catch(error){if(error.name==='AbortError')throw error;return `Đã ghi nhận quyết định duyệt trên Cloudflare, chưa áp dụng được cập nhật. ${error.message}`;}
     }
     return 'Đã từ chối các mục đã chọn. Hồ sơ chính không bị thay đổi.';
   };
   const run=async work=>{
     if(running.current)return;
     running.current=true;setBusy(true);setMessage('Đang xử lý…');
-    try{setMessage(await work());}catch(error){setMessage(error.message);}finally{running.current=false;setBusy(false);}
+    try{const message=await work();requireActive();setMessage(message);}catch(error){if(error.name!=='AbortError' && !operation.current?.signal.aborted)setMessage(error.message);}finally{running.current=false;if(!operation.current?.signal.aborted)setBusy(false);}
   };
   const bulkApprove=()=>run(async()=>{
     let count=0,waiting=0;const errors=[];
     for(const row of state.rows.filter(item=>intakeReviewSummary(item).pending.length)){
-      try{const result=await decide(row,'approve');count++;if(result.includes('chưa áp dụng'))waiting++;}catch(error){errors.push(error.message);}
+      requireActive();
+      try{const result=await decide(row,'approve');count++;if(result.includes('chưa áp dụng'))waiting++;}catch(error){if(error.name==='AbortError')throw error;errors.push(error.message);}
     }
     return `Đã duyệt ${count} yêu cầu; ${waiting} yêu cầu chưa áp dụng được trên Cloudflare.${errors.length?` Còn ${errors.length} yêu cầu chưa xử lý: ${errors[0]}`:''}`;
   });

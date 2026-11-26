@@ -17,6 +17,7 @@ export function createSystemHandler({ context = firebaseServer, verifyActor = ve
       if (event.isBase64Encoded || Buffer.byteLength(event.body || '') > 800000) return respond(413, { error: 'Chặng tải lên quá lớn.' });
       let payload; try { payload = JSON.parse(event.body || '{}'); } catch { return respond(400, { error: 'JSON không hợp lệ.' }); }
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return respond(400, { error: 'Yêu cầu không hợp lệ.' });
+      if(['applyMetadata','beginBackup','stepBackup','beginRestore','uploadRestoreChunk','uploadMailboxChunk','applyMailbox','prepareRestore','stepRestore','cancelJob'].includes(payload.action))return respond(423,{error:'Dữ liệu hồ sơ, đơn nghỉ và điểm danh đã chuyển sang Cloudflare. Công cụ phục hồi Firebase cũ đã khóa để tránh ghi nhầm nguồn.'});
       const ctx = context(), actor = await verifyActor(ctx, event, payload);
       const service = { ...createSystemService({ ...ctx, fenceReady: fenceReady(), restoreMailbox: mailbox }), ...createGenerationService(ctx), ...createMetadataMigrationService(ctx) };
       if (!Object.hasOwn(service, payload.action)) return respond(400, { error: 'Thao tác không hợp lệ.' });

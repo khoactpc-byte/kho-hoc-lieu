@@ -1,11 +1,13 @@
-import { doc, runTransaction } from 'firebase/firestore';
+import { doc, runTransaction } from './coreFirestore';
 import { appId, db } from '../config/firebase';
 import { sameData } from '../utils/dataEquality';
 import { requestPrivateApi } from './serverQuizClient';
 import { SCOPED_AUTH_ENABLED } from './scopedIdentity';
+import {CLOUD_CORE_ENABLED,requestCoreData} from './cloudCore';
 import { attendanceWithApprovedLeave, leaveRequestId, LEAVE_REQUEST_COLLECTION } from '../utils/studentLeaveRequests';
 
 export async function saveAttendanceEntry({ documentId, student, status, expectedEntry, schoolYear, schoolCode, className, date, authorId, overrideApprovedLeave = false }) {
+  if(CLOUD_CORE_ENABLED){const data=await requestCoreData('saveAttendance',{documentId,student:{id:student.id},status,expectedEntry,schoolYear,schoolCode,className,date,overrideApprovedLeave});return Object.fromEntries(Object.entries(data).filter(([key])=>!['revision','storage'].includes(key)));}
   if (SCOPED_AUTH_ENABLED) return requestPrivateApi('data', 'saveAttendance', { documentId, student: { id: student.id }, status, expectedEntry, schoolYear, schoolCode, className, date, overrideApprovedLeave });
   if (!student?.id || !documentId || !schoolYear || !className || !/^\d{4}-\d{2}-\d{2}$/.test(date || '')) throw new Error('Thiếu hồ sơ hoặc ngày điểm danh.');
   if (!['', 'CP', 'KP'].includes(status)) throw new Error('Trạng thái điểm danh không hợp lệ.');

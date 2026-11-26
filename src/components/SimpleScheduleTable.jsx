@@ -264,7 +264,7 @@ const makeScheduleNewsHtml = ({ name, rows, visibleDays, schedule, periodCount =
       return `<tr class="${rowClass}">${classCell}<th class="schedule-period-cell">${period}</th>${cells}</tr>`;
     }).join('');
   }).join('');
-  return `<div class="schedule-news"><h2>${name}</h2><p>Thời khóa biểu đã được xuất bản.</p><table><thead><tr><th class="schedule-class-head">Lớp</th><th class="schedule-period-head">Tiết</th>${header}</tr></thead><tbody>${body}</tbody></table></div>`;
+  return `<div class="schedule-news"><h2>${escapeHtml(name)}</h2><p>Thời khóa biểu đã được xuất bản.</p><table><thead><tr><th class="schedule-class-head">Lớp</th><th class="schedule-period-head">Tiết</th>${header}</tr></thead><tbody>${body}</tbody></table></div>`;
 };
 
 const makeScheduleExportHtml = ({ name, educationLevel = '', schoolName = 'THCS Nguyễn An Ninh', schoolYear, semesterLabel, rows, visibleDays, schedule, periodCount = 5, dayPeriodCounts, principalName = '', pcResponsibleName = '', includePrintButton = false }) => {

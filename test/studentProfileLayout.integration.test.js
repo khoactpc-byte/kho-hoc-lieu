@@ -52,10 +52,10 @@ test('profile sections preserve edits, respect read-only access and keep review 
     assert.equal(body.querySelectorAll('img, iframe').length, 0);
     assert.ok(input('Số điện thoại').parentElement.textContent.includes('Chờ duyệt'));
     await typeValue(input('Họ và tên'), 'Nguyễn Văn An mới');
-    assert.deepEqual([...body.querySelectorAll('[role="tab"]')].map(element => element.textContent.trim()), ['Thông tin', 'Địa chỉ & Gia đình', 'Học tập & Giấy tờ']);
+    assert.deepEqual([...body.querySelectorAll('[role="tab"]')].map(element => element.textContent.trim()), ['Thông tin', 'Địa chỉ', 'Học tập & Giấy tờ']);
     assert.equal(body.querySelector('[role="tabpanel"][aria-labelledby$="-tab-identity"] table[aria-label="Quá trình học tại trung tâm"]').querySelectorAll('tbody tr').length, 6);
-    await click(tab('Địa chỉ & Gia đình'));
     await typeValue(input('Tên cha'), 'Nguyễn Văn Bốn');
+    await click(tab('Địa chỉ'));
     assert.equal(input('Tỉnh nơi sinh').value, 'TP. Hồ Chí Minh');
     for (const field of Object.values(STUDENT_PROFILE_PROVINCE_FIELDS)) assert.equal(input(field.label).tagName, 'SELECT', `${field.label} must not accept free text`);
     assert.equal(input('Tỉnh nơi sinh').selectedOptions[0].disabled, true, 'legacy values remain visible without becoming new choices');
@@ -72,8 +72,8 @@ test('profile sections preserve edits, respect read-only access and keep review 
     assert.equal(input('Họ và tên').value, 'Nguyễn Văn An mới');
     assert.equal(body.querySelectorAll('img, iframe').length, 0);
     await act(async () => tab('Thông tin').dispatchEvent(new windowObject.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })));
-    assert.equal(body.activeElement, tab('Địa chỉ & Gia đình'));
-    assert.equal(tab('Địa chỉ & Gia đình').getAttribute('aria-selected'), 'true');
+    assert.equal(body.activeElement, tab('Địa chỉ'));
+    assert.equal(tab('Địa chỉ').getAttribute('aria-selected'), 'true');
     assert.equal(body.querySelector('table[aria-label="Quá trình học tại trung tâm"]'), null, 'history only appears in the information section');
     await click([...body.querySelectorAll('button')].find(element => element.textContent.trim() === 'Gửi yêu cầu sửa'));
     assert.equal(submitted[0].fullName, 'Nguyễn Văn An mới');
@@ -98,7 +98,7 @@ test('profile sections preserve edits, respect read-only access and keep review 
     assert.equal(body.querySelector('input[type="file"]').disabled, true);
 
     await act(async () => root.render(React.createElement(Harness, { key: 'directory-error', directoryStatus: 'error' })));
-    await click(tab('Địa chỉ & Gia đình'));
+    await click(tab('Địa chỉ'));
     for (const field of Object.values(STUDENT_PROFILE_PROVINCE_FIELDS)) assert.equal(input(field.label).disabled, true);
     assert.match(body.querySelector('[role="alert"]').textContent, /Chưa tải được danh mục/);
     await click([...body.querySelectorAll('button')].find(element => element.textContent.trim() === 'Tải lại danh mục'));

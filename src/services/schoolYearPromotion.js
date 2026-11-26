@@ -1,4 +1,4 @@
-import { doc, runTransaction } from 'firebase/firestore';
+import { doc, runTransaction } from './coreFirestore';
 import { appId, db } from '../config/firebase';
 import { stableRecordId } from '../utils/idempotency';
 import { buildNextSchoolYearClasses } from '../utils/schoolClasses';

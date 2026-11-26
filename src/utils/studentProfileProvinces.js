@@ -1,4 +1,4 @@
-import { provinceFilterLabel } from './provinceLabels.js';
+import { provinceFilterKey, provinceFilterLabel } from './provinceLabels.js';
 
 export const STUDENT_PROFILE_PROVINCE_FIELDS = {
   birthProvince: { kind: 'birth', label: 'Tỉnh nơi sinh', dependents: ['birthDistrict', 'birthWard'] },
@@ -34,13 +34,15 @@ export function buildStudentProfileProvinceOptions({ provinces = [], birthProvin
 // The Sheet directory still uses its original province keys for commune lookup.
 export function studentProfileProvinceDirectoryKey(value, provinces = []) {
   const label = studentProfileProvinceLabel(value);
-  return provinces.find(province => studentProfileProvinceLabel(province) === label) || String(value || '').trim();
+  return provinces.find(province => studentProfileProvinceLabel(province) === label)
+    || provinces.find(province => provinceFilterKey(studentProfileProvinceLabel(province)) === provinceFilterKey(label))
+    || String(value || '').trim();
 }
 
 export function updateStudentProfileAddressDraft(previous, key, value) {
   const next = { ...previous, [key]: value };
   const field = STUDENT_PROFILE_PROVINCE_FIELDS[key];
-  if (field && studentProfileProvinceLabel(previous[key]) !== studentProfileProvinceLabel(value)) {
+  if (field && provinceFilterKey(studentProfileProvinceLabel(previous[key])) !== provinceFilterKey(studentProfileProvinceLabel(value))) {
     for (const dependent of field.dependents) next[dependent] = '';
   }
   const districtGroup = STUDENT_PROFILE_ADDRESS_GROUPS.find(group => group.district === key);

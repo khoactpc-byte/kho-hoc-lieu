@@ -10,6 +10,13 @@ export function memoryStore() {
     for (const key of segments.slice(0, -1)) parent = parent[key] ||= {};
     if (value?.isEqual?.(FieldValue.delete())) delete parent[segments.at(-1)]; else parent[segments.at(-1)] = clone(value);
   };
+  const merge = (target, value, prefix = []) => {
+    for (const [key, item] of Object.entries(value)) {
+      const segments = [...prefix, key];
+      if (item && Object.getPrototypeOf(item) === Object.prototype && Object.keys(item).length) merge(target, item, segments);
+      else field(target, segments, item);
+    }
+  };
   const snapshot = path => ({ id: path.split('/').at(-1), ref: store.doc(path), exists: data.has(path), data: () => clone(data.get(path)) });
   const collection = (path, filters = [], maximum = Infinity, after = '') => ({
     path, doc: id => store.doc(`${path}/${id}`),
@@ -20,7 +27,7 @@ export function memoryStore() {
     async listDocuments() { return [...new Set([...data.keys()].filter(key => key.startsWith(path + '/')).map(key => key.slice(path.length + 1).split('/')[0]))].sort().map(id => store.doc(`${path}/${id}`)); },
     async get() {
       const docs = [...data.keys()].filter(key => key.startsWith(path + '/') && key.split('/').length === path.split('/').length + 1)
-        .sort().map(snapshot).filter(item => item.id > after && filters.every(({ key, op, value }) => op === 'in' ? value.includes(item.data()[key]) : item.data()[key] === value)).slice(0, maximum);
+        .sort().map(snapshot).filter(item => item.id > after && filters.every(({ key, op, value }) => op === 'in' ? value.includes(item.data()[key]) : op === '<=' ? item.data()[key]!=null && item.data()[key]<=value : item.data()[key] === value)).slice(0, maximum);
       return { docs, size: docs.length, empty: !docs.length };
     }
   });
@@ -34,7 +41,7 @@ export function memoryStore() {
       if (type === 'set' && !options) { next.set(ref.path, clone(value)); continue; }
       const target = clone(next.get(ref.path) || {});
       if (type === 'set') {
-        if (options.merge) for (const [key, v] of Object.entries(value)) field(target, [key], v);
+        if (options.merge) merge(target, value);
         else for (const f of options.mergeFields) { const segments = typeof f === 'string' ? [f] : f.segments; field(target, segments, segments.reduce((item, key) => item?.[key], value)); }
       } else {
         assert.equal(next.has(ref.path), true);

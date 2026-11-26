@@ -15,6 +15,8 @@ test('profile province choices use separate directories and save complete, dedup
   assert.deepEqual(options.province, options.householdProvince);
   assert.equal(studentProfileProvinceDirectoryKey('Thành phố Hồ Chí Minh', ['TP.HCM', 'Cần Thơ']), 'TP.HCM');
   assert.equal(studentProfileProvinceDirectoryKey('Thành phố Cần Thơ', ['TP.HCM', 'Cần Thơ']), 'Cần Thơ');
+  assert.equal(studentProfileProvinceDirectoryKey('Tỉnh Khánh Hoà', ['Tỉnh Khánh Hòa']), 'Tỉnh Khánh Hòa');
+  assert.equal(studentProfileProvinceDirectoryKey('Tỉnh Thanh Hóa', ['Tỉnh Thanh Hoá']), 'Tỉnh Thanh Hoá');
 });
 
 test('all five province fields reject abbreviations and choices from the wrong directory', () => {
@@ -39,4 +41,6 @@ test('changing a province clears its dependent address fields while expanding an
   assert.deepEqual(updateStudentProfileAddressDraft(previous, 'birthProvince', 'Tỉnh Bến Tre'), { ...previous, birthProvince: 'Tỉnh Bến Tre', birthDistrict: '', birthWard: '' });
   assert.deepEqual(updateStudentProfileAddressDraft(previous, 'province', 'Thành phố Cần Thơ'), { ...previous, province: 'Thành phố Cần Thơ', ward: '' });
   assert.equal(previous.birthDistrict, 'Quận 5', 'the original record remains untouched');
+  const household = { householdProvince: 'Tỉnh Khánh Hòa', householdWard: 'Phường Đông Hải', householdAddress: 'Địa chỉ đã lưu' };
+  assert.deepEqual(updateStudentProfileAddressDraft(household, 'householdProvince', 'Tỉnh Khánh Hoà'), { ...household, householdProvince: 'Tỉnh Khánh Hoà' });
 });

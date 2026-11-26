@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import vm from 'node:vm';
-import { emptyRegistration, hasNoIdentity, previousGrades, registrationPayload, validateFiles, validateStep } from '../src/features/registration/registrationModel.js';
+import { LEGACY_REGISTRATION_HEADERS, REGISTRATION_HEADERS } from './helpers/registrationHeaders.js';
+import { TEMPORARY_RESIDENCE_OPTIONS, emptyRegistration, hasNoIdentity, isTrungMyTayHousehold, previousGrades, registrationPayload, validateFiles, validateStep } from '../src/features/registration/registrationModel.js';
 
 const config = { currentSchoolYear: '2026-2027', schools: [{ key: 'nguyen-an-ninh', name: 'THCS Nguyễn An Ninh', code: 'NAN', suffix: 'A' }] };
 const form = () => ({ ...emptyRegistration(), coSoHoc: 'nguyen-an-ninh', lopHoc: '6A', hoVaTen: 'Nguyễn Văn An', ngaySinh: '2014-01-20', gioiTinh: 'Nam', maDinhDanh: 'học sinh chưa có', soDienThoai: '0900000000',
@@ -45,8 +46,8 @@ test('secondary entry requires both academic and conduct results for exactly the
   assert.match(validateStep(0, { ...form(), lopHoc: '7A', hocLucLop6: 'không hợp lệ', hanhKiemLop6: 'Tốt' }, {}, config).hocLucLop6, /lớp 6/);
 });
 
-function server() {
-  const rows = [Array.from({ length: 57 }, (_, index) => index === 56 ? '2026-2027' : `C${index}`)];
+function server(headers = [...LEGACY_REGISTRATION_HEADERS, '2026-2027']) {
+  const rows = [[...headers]];
   let year = '2026-2027', locked = false, uploads = 0, changeDuringUpload = false;
   const sheet = {
     getLastRow: () => rows.length, getLastColumn: () => Math.max(...rows.map(row => row.length)),
@@ -60,10 +61,11 @@ function server() {
     appendRow(row) { assert.equal(locked, true); rows.push(row); }
   };
   const context = vm.createContext({
-    SpreadsheetApp: { openById: () => ({ getSheetByName: () => sheet }), flush() {} },
+    SpreadsheetApp: { openById: () => ({ getSheetByName: name => name === 'dantoc' ? { getDataRange: () => ({ getValues: () => [['Dân tộc'], ['Kinh'], ['Hoa']] }) } : sheet }), flush() {} },
     PropertiesService: { getScriptProperties: () => ({ getProperty: key => key === 'CURRENT_SCHOOL_YEAR' ? year : '' }) },
+    Session: { getScriptTimeZone: () => 'Asia/Ho_Chi_Minh' },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: value => ({ value, setMimeType() { return this; } }) },
-    Utilities: { getUuid: randomUUID, DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' }, computeDigest: (_kind, text) => [...createHash('sha256').update(text).digest()],
+    Utilities: { getUuid: randomUUID, formatDate: date => date.toISOString().slice(0, 10), DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' }, computeDigest: (_kind, text) => [...createHash('sha256').update(text).digest()],
       base64Decode: text => [...Buffer.from(text, 'base64')], newBlob: (_bytes, mime) => ({ getContentType: () => mime }) },
     LockService: { getScriptLock: () => ({ waitLock() { assert.equal(locked, false); locked = true; }, releaseLock() { locked = false; } }) },
     DriveApp: { getFolderById: () => ({}) }
@@ -75,13 +77,93 @@ function server() {
   context.getProvinces = () => ['Tỉnh A'];
   context.validateRegistrationBirthPlace_ = input => ({ success: true, location: { birthProvince: input.birthProvince, birthDistrict: input.birthDistrict, birthWard: input.birthWard } });
   context.ensureExtraHeaders_ = context.writeRegistrationSchoolMeta_ = context.writeSchoolYearClass_ = () => {};
-  context.getSchoolYearHistoryColumn_ = () => 57;
+  if (!headers.includes('Dân tộc')) context.getSchoolYearHistoryColumn_ = () => 57;
   context.hasExistingIdentity_ = () => false;
   const realUploads = { saveFiles_: context.saveFiles_, saveHocBaFiles_: context.saveHocBaFiles_ };
   context.saveFiles_ = context.saveHocBaFiles_ = () => { uploads++; if (changeDuringUpload) year = '2027-2028'; return 'https://drive.google.com/file/d/fixture/view'; };
   return { context, rows, sheet, realUploads, setYear: value => { year = value; }, changeDuringUpload: () => { changeDuringUpload = true; }, uploads: () => uploads, locked: () => locked };
 }
 const post = (subject, input) => JSON.parse(subject.context.doPost({ postData: { contents: JSON.stringify(input) } }).value);
+
+test('permanent residence in Trung My Tay skips the question and never stores a stale temporary-residence choice', () => {
+  for (const oldChoice of ['', TEMPORARY_RESIDENCE_OPTIONS[0]]) {
+    const subject = server(REGISTRATION_HEADERS);
+    subject.context.getProvinces = () => ['Tỉnh A', 'Thành phố Hồ Chí Minh'];
+    subject.context.getRegistrationCommunes = () => ({ success: true, items: ['Xã A', 'Phường Trung Mỹ Tây'] });
+    const values = { ...form(), tinhThanhHK: 'Thành phố Hồ Chí Minh', xaPhuongHK: 'Phường Trung Mỹ Tây', tinhTrangTamTru: oldChoice };
+    assert.deepEqual(validateStep(2, values, {}, config), {});
+    assert.equal(registrationPayload(values, config).tinhTrangTamTru, '');
+    const result = post(subject, { action: 'submitRegistration', form: values, files: files(), requestId });
+    assert.equal(result.success, true, result.message);
+    assert.equal(subject.rows[1][subject.rows[0].indexOf('Tình trạng tạm trú')], '');
+  }
+});
+
+test('other permanent addresses require a temporary-residence choice and save both new choices exactly', () => {
+  for (const choice of TEMPORARY_RESIDENCE_OPTIONS) {
+    const subject = server(REGISTRATION_HEADERS), values = { ...form(), tinhTrangTamTru: choice };
+    assert.deepEqual(validateStep(2, values, {}, config), {});
+    const result = post(subject, { action: 'submitRegistration', form: values, files: files(), requestId });
+    assert.equal(result.success, true, result.message);
+    assert.equal(subject.rows[1][subject.rows[0].indexOf('Tình trạng tạm trú')], choice);
+  }
+  for (const choice of ['', 'Tự nhập sai']) {
+    const subject = server(), values = { ...form(), tinhTrangTamTru: choice };
+    assert.ok(validateStep(2, values, {}, config).tinhTrangTamTru);
+    assert.equal(post(subject, { action: 'submitRegistration', form: values, files: files(), requestId }).success, false);
+    assert.equal(subject.uploads(), 0);
+  }
+});
+
+test('only the permanent ward and its city control the condition; accent and abbreviation variants agree with the server', () => {
+  const { context } = server();
+  for (const [province, ward, expected] of [
+    ['Thành phố Hồ Chí Minh', 'Phường Trung Mỹ Tây', true], ['TP.HCM', 'P. Trung My Tay', true],
+    ['  TP Hồ Chí Minh ', ' PHƯỜNG TRUNG MỸ TÂY ', true], ['Thành phố Hồ Chí Minh', 'Phường Thới An', false],
+    ['Tỉnh A', 'Phường Trung Mỹ Tây', false], ['', 'Phường Trung Mỹ Tây', false], ['Thành phố Hồ Chí Minh', '', false]
+  ]) {
+    const values = { tinhThanhHK: province, xaPhuongHK: ward, tinhThanh: 'Thành phố Hồ Chí Minh', xaPhuong: 'Phường Trung Mỹ Tây' };
+    assert.equal(isTrungMyTayHousehold(values), expected); assert.equal(context.isTrungMyTayHousehold_(values), expected);
+  }
+});
+
+test('new public fields and optional residence images survive the physical 69-column layout and receipt retry', () => {
+  const subject = server(REGISTRATION_HEADERS);
+  const input = { ...form(), tinhTrangHocSinh: '2026-2027', danToc: 'Hoa', ngayCapCCCD: '2026-01-20', cccdCha: '000000000001', cccdMe: '012345678' };
+  const payload = { action: 'submitRegistration', form: input, files: { ...files(), anhCuTru: [{ ...file }] }, requestId };
+  const result = post(subject, payload);
+  assert.equal(result.success, true, result.message);
+  const cell = header => String(subject.rows[1][subject.rows[0].indexOf(header)]).replace(/^'/, '');
+  assert.equal(cell('Dân tộc'), 'Hoa'); assert.equal(cell('Ngày cấp'), '2026-01-20');
+  assert.equal(cell('CCCD hoặc cmnd cha'), '000000000001'); assert.equal(cell('CCCD hoặc CMND mẹ'), '012345678');
+  assert.match(cell('Link ảnh cư trú'), /fixture/); assert.equal(cell('2026-2027'), '6A');
+  assert.equal(cell('Mã yêu cầu đăng ký'), requestId);
+  const uploads = subject.uploads(); assert.equal(post(subject, payload).replayed, true);
+  assert.equal(subject.rows.length, 2); assert.equal(subject.uploads(), uploads);
+});
+
+test('new optional identifiers, taxonomy and residence limits reject invalid submissions before uploads', () => {
+  for (const patch of [{ danToc: 'Không có trong danh mục' }, { ngayCapCCCD: '2026-02-30' }, { ngayCapCCCD: '2999-01-01' }, { cccdCha: '123' }, { cccdMe: '12a345678' }]) {
+    const subject = server(REGISTRATION_HEADERS);
+    assert.equal(post(subject, { action: 'submitRegistration', form: { ...form(), tinhTrangHocSinh: '2026-2027', ...patch }, files: files(), requestId }).success, false);
+    assert.equal(subject.uploads(), 0);
+  }
+  const subject = server(REGISTRATION_HEADERS);
+  assert.equal(post(subject, { action: 'submitRegistration', form: form(), files: { ...files(), anhCuTru: [file, file, file] }, requestId }).success, false);
+  assert.equal(subject.uploads(), 0);
+});
+
+test('registration payload preserves the new fields and permits residence to be added later', () => {
+  const values = { ...form(), danToc: 'Hoa', ngayCapCCCD: '2026-01-20', cccdCha: '000 000 000 001', cccdMe: '012345678' };
+  const payload = registrationPayload(values, config);
+  assert.equal(payload.danToc, 'Hoa'); assert.equal(payload.ngayCapCCCD, '2026-01-20');
+  assert.equal(payload.cccdCha, '000000000001'); assert.equal(payload.cccdMe, '012345678');
+  assert.equal(validateStep(2, { ...values, cccdMe: '123' }, {}, config).cccdMe.length > 0, true);
+  assert.ok(validateStep(0, { ...values, ngayCapCCCD: '2026-02-30' }, {}, config).ngayCapCCCD);
+  const valid = Object.fromEntries(Object.entries(files()).map(([key, list]) => [key, list.map(item => ({ ...item, size: 3 }))]));
+  assert.deepEqual(validateFiles(valid, values), {});
+  assert.ok(validateFiles({ ...valid, anhCuTru: Array(3).fill({ ...file, size: 3 }) }, values).anhCuTru);
+});
 
 test('HTML-service entry applies the public validations, normalizes legacy dates and reuses the receipt on retry', () => {
   const subject = server();
@@ -177,7 +259,7 @@ test('public POST auto-saves the admin year and commits retry identity with the 
   assert.equal(subject.rows[1][4], 'học sinh chưa có');
   assert.equal(subject.rows[1][52], '2026-2027');
   assert.equal(subject.rows[1][56], '6A');
-  assert.equal(subject.rows[1][57], requestId);
+  assert.equal(subject.rows[1][subject.rows[0].indexOf('Mã yêu cầu đăng ký')], requestId);
   const uploads = subject.uploads();
   subject.setYear('2027-2028');
   const replay = post(subject, payload);

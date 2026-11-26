@@ -1,3 +1,4 @@
+import { additionalStudentProfileValues, assertStudentIdentityFields } from '../utils/studentIdentityFields';
 import { SCOPED_AUTH_ENABLED } from './scopedIdentity';
 import { requestPrivateApi } from './serverQuizClient';
 import { postAppsScript } from '../utils/helpers';
@@ -30,6 +31,7 @@ export async function submitStudentProfileChange({ activeStudentProfile, isSubmi
       return;
     }
     try {
+      assertStudentIdentityFields(studentProfileDraft);
       assertStudentProfileProvinceChanges({ draft: studentProfileDraft, current: activeStudentProfile,
         optionsByField: studentProfileProvinceOptions, editableFields: studentProfileEditableFields });
     } catch (error) {
@@ -51,7 +53,7 @@ export async function submitStudentProfileChange({ activeStudentProfile, isSubmi
           ? studentProfileImages[field.key]
           : (studentProfileImages[field.key] ? [studentProfileImages[field.key]] : []);
         if (!imageFiles.length) continue;
-        if (field.key === 'transcriptUrl') {
+        if (['transcriptUrl', 'residenceDocumentUrl'].includes(field.key)) {
           const uploadedUrls = [];
           for (const imageFile of imageFiles) {
             const uploadPayload = await fileToBase64Payload(imageFile, field);
@@ -84,10 +86,11 @@ export async function submitStudentProfileChange({ activeStudentProfile, isSubmi
         uploadedImageChanges[field.key] = uploadRes.webViewLink || uploadRes.url || (uploadRes.fileId ? `https://drive.google.com/file/d/${uploadRes.fileId}/view` : '');
       }
       const changes = {};
+      const profileValues = { ...activeStudentProfile, ...additionalStudentProfileValues(activeStudentProfile) };
       studentProfileEditableFields.forEach(field => {
         const currentValue = field.type === 'select'
-          ? normalizeStudentResultRating(activeStudentProfile[field.key] || '')
-          : String(activeStudentProfile[field.key] || '').trim();
+          ? normalizeStudentResultRating(profileValues[field.key] || '')
+          : String(profileValues[field.key] || '').trim();
         const nextValue = field.type === 'select'
           ? normalizeStudentResultRating(studentProfileDraft[field.key] || '')
           : String(studentProfileDraft[field.key] || '').trim();
@@ -125,7 +128,11 @@ export async function submitStudentProfileChange({ activeStudentProfile, isSubmi
       setShowStudentProfileModal(false);
       showNotification(PROFILE_INTAKE_ENABLED ? 'Đã tiếp nhận yêu cầu trên Cloudflare. Vui lòng chờ quản trị viên xử lý và cập nhật hồ sơ chính.' : 'Đã gửi yêu cầu chỉnh sửa hồ sơ. Vui lòng chờ quản trị viên duyệt trước khi gửi chỉnh sửa mới.');
     } catch (error) {
-      if (studentRequestScopeRef.current.isCurrent(request)) showNotification(`Chưa gửi được yêu cầu sửa: ${error.message}`, 'error');
+      const permissionDenied = /permission-denied|insufficient permissions|missing or insufficient/i.test(`${error.code || ''} ${error.message || ''}`);
+      const message = permissionDenied
+        ? 'Chưa gửi được yêu cầu sửa do quyền truy cập. Nội dung đang nhập vẫn được giữ. Vui lòng tải lại trang và đăng nhập lại để dùng phiên bản mới.'
+        : `Chưa gửi được yêu cầu sửa: ${error.message}`;
+      if (studentRequestScopeRef.current.isCurrent(request)) showNotification(message, 'error');
     } finally {
       if (studentRequestScopeRef.current.finish(request)) setIsSubmittingProfileRequest(false);
     }

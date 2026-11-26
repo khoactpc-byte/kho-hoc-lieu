@@ -12,7 +12,10 @@ export async function verifyApiActor(context, event, payload, { verifyStaff = ve
   if (['admin', 'teacher', 'thd'].includes(identity.role)) {
     let current;
     try { current = await verifyStaff(payload); }
-    catch { throw Object.assign(new Error('Phiên nhân viên đã hết hiệu lực.'), { status: 401 }); }
+    catch (error) {
+      if (error?.status && error.status >= 429) throw error;
+      throw Object.assign(new Error('Phiên nhân viên đã hết hiệu lực.'), { status: 401 });
+    }
     if (current.role !== identity.role || current.role === 'teacher' && (current.teacherId !== identity.teacherId || current.sessionVersion !== identity.sessionVersion)) throw Object.assign(new Error('Tài khoản hoặc phân công đã thay đổi.'), { status: 403 });
     return { ...identity, ...current };
   }

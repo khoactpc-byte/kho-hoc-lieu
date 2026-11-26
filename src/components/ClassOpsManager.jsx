@@ -1,4 +1,5 @@
 import { requestPrivateApi } from '../services/serverQuizClient';
+import { CLOUD_CORE_ENABLED, requestCoreData } from '../services/cloudCore';
 import { SCOPED_AUTH_ENABLED } from '../services/scopedIdentity';
 import { saveAttendanceEntry } from '../services/attendance';
 import { attendanceDocumentId } from '../utils/classNormalization';
@@ -12,7 +13,7 @@ import { copyTextSafely } from '../utils/clipboard';
 import { parseCalendarDate } from '../utils/calendarDate';
 import { vietnamDateKey } from '../utils/vietnamDate';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { collection, doc, getDoc, onSnapshot, query, setDoc, where } from 'firebase/firestore';
+import { collection, doc, getDoc, onSnapshot, query, setDoc, where } from '../services/coreFirestore';
 import {
   ArrowDown,
   ArrowUp,
@@ -204,12 +205,15 @@ function AdminAttendanceStaticTable({ currentSchoolYear = '', students = [], cla
   const [activeGradeFilter, setActiveGradeFilter] = useState('');
   const [selectedMonth, setSelectedMonth] = useState(() => getInitialMonth(months) || { month: today.getMonth() + 1, year: today.getFullYear(), label: `Tháng ${today.getMonth() + 1}/${today.getFullYear()}` });
   const [reportMode, setReportMode] = useState('month');
+  const [absenceFilter, setAbsenceFilter] = useState('all');
+  const [absenceDate, setAbsenceDate] = useState('');
   const [attendanceDocs, setAttendanceDocs] = useState([]);
   const [attendanceLoadedYear, setAttendanceLoadedYear] = useState('');
   const [saveError, setSaveError] = useState('');
   const [summaryDate, setSummaryDate] = useState('');
   const { changes, updateEntry } = useAttendanceEdits(currentSchoolYear);
   const [showAttendanceStats, setShowAttendanceStats] = useState(false);
+  const [showControls, setShowControls] = useState(false);
   const [showPortraits, setShowPortraits] = useState(false);
   const [todayDateKey, setTodayDateKey] = useState(() => vietnamDateKey());
   useEffect(() => {
@@ -261,6 +265,8 @@ function AdminAttendanceStaticTable({ currentSchoolYear = '', students = [], cla
   useEffect(() => {
     setActiveGradeFilter('');
     setSelectedClasses([]);
+    setAbsenceFilter('all');
+    setAbsenceDate('');
     setSelectedMonth(getInitialMonth(monthOptionsForSchoolYear(currentSchoolYear)));
   }, [currentSchoolYear]);
   const rows = normalizeStudents(students, '', currentSchoolYear)
@@ -301,6 +307,22 @@ function AdminAttendanceStaticTable({ currentSchoolYear = '', students = [], cla
     const nameParts = splitVietnameseName(student.fullName || '');
     return { student, className, nameParts, statuses, monthStats, cp, kp };
   }), [rows, days, reportDates, reportMonths, attendanceMap]);
+  const absenceOptions = { all: 'Tất cả học sinh', absent: 'Có vắng (CP hoặc KP)', CP: 'Có phép (CP)', KP: 'Không phép (KP)', present: 'Không có buổi vắng' };
+  const absenceScopeLabel = absenceDate ? `ngày ${formatVietnamDateKey(absenceDate)}` : reportLabel.toLowerCase();
+  const chooseAbsenceDate = date => {
+    setAbsenceDate(date);
+    if (date && absenceFilter === 'all') setAbsenceFilter('absent');
+  };
+  const filteredRows = rowsWithStats.filter(row => {
+    const cp = absenceDate ? Number(row.statuses[absenceDate] === 'CP') : row.cp;
+    const kp = absenceDate ? Number(row.statuses[absenceDate] === 'KP') : row.kp;
+    return absenceFilter === 'CP' ? cp > 0 : absenceFilter === 'KP' ? kp > 0
+      : absenceFilter === 'absent' ? cp + kp > 0 : absenceFilter === 'present' ? cp + kp === 0 : true;
+  });
+  const filterSummary = [currentSchoolYear || 'Năm học',
+    `${absenceFilter === 'all' ? rowsWithStats.length : `${filteredRows.length}/${rowsWithStats.length}`} học sinh`,
+    reportLabel, selectedClasses.length === 1 ? selectedClasses[0] : activeGradeFilter ? `Khối ${activeGradeFilter}` : 'Tất cả lớp',
+    absenceFilter !== 'all' ? absenceOptions[absenceFilter] : '', absenceDate ? formatVietnamDateKey(absenceDate) : ''].filter(Boolean).join(' · ');
   const monthSummary = useMemo(() => {
     const base = Object.fromEntries(classFilters.map(className => [className, { className, students: 0, cp: 0, kp: 0, total: 0 }]));
     rowsWithStats.forEach(row => {
@@ -375,6 +397,7 @@ function AdminAttendanceStaticTable({ currentSchoolYear = '', students = [], cla
     : buildAttendancePeriodSummary({ label: reportLabel, schoolYear: currentSchoolYear, groups: [...summaryGroups.values()] });
 
   const moveReportWeek = direction => {
+    setAbsenceDate('');
     const anchor = new Date(`${summaryDate || schoolYearStart}T12:00:00`);
     anchor.setDate(anchor.getDate() + direction * 7);
     const date = toDateKey(anchor);
@@ -382,8 +405,8 @@ function AdminAttendanceStaticTable({ currentSchoolYear = '', students = [], cla
   };
 
   const exportPdf = () => {
-    const title = `ĐIỂM DANH ${reportLabel.toUpperCase()} - ${currentSchoolYear}`;
-    const visibleRows = rowsWithStats.map(row => `
+    const title = `ĐIỂM DANH ${reportLabel.toUpperCase()} - ${currentSchoolYear}${absenceFilter === 'all' ? '' : ' · ' + absenceOptions[absenceFilter]}${absenceDate ? ' · Lọc ngày ' + formatVietnamDateKey(absenceDate) : ''}`;
+    const visibleRows = filteredRows.map(row => `
       <tr>
         <td>${escapeHtmlText(row.nameParts.family)}</td>
         <td>${escapeHtmlText(row.nameParts.given)}</td>
@@ -431,15 +454,18 @@ function AdminAttendanceStaticTable({ currentSchoolYear = '', students = [], cla
 
   return (
     <div className="attendance-workspace flex h-full min-h-0 w-full flex-col overflow-hidden bg-white text-[13px] font-normal sm:rounded-lg sm:border sm:border-slate-200">
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2">
-        <div className="flex min-w-0 items-center gap-2">
+      <header className="attendance-toolbar flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-2.5 py-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <CalendarDays className="h-4 w-4 shrink-0 text-sky-600" />
           <div className="min-w-0">
             <h2 className="truncate text-sm font-medium text-slate-800">Điểm danh học sinh</h2>
-            <p className="text-xs text-slate-500">{currentSchoolYear || 'Năm học'} · {rowsWithStats.length} học sinh</p>
+            <p title={filterSummary} aria-live="polite" className="truncate text-xs text-slate-500">{filterSummary}</p>
           </div>
         </div>
         <div className="flex max-w-full flex-wrap items-center gap-1.5">
+          <button type="button" aria-label="Bộ lọc và tùy chọn điểm danh" aria-expanded={showControls} aria-controls="attendance-controls" onClick={() => setShowControls(value => !value)} className="attendance-tool-button">
+            {showControls ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}<span>{showControls ? 'Thu gọn' : 'Bộ lọc'}</span>
+          </button>
           <AttendanceCopyButton message={summary} disabled={attendanceLoadedYear !== currentSchoolYear || changes.size > 0 || !rows.length || !summaryDate} className="attendance-tool-button" />
           {onOpenDatabase && <button type="button" title="Mở danh sách học sinh" aria-label="Mở danh sách học sinh" onClick={onOpenDatabase} className="attendance-tool-button">
             <Users className="h-4 w-4" /><span className="hidden sm:inline">Học sinh</span>
@@ -448,25 +474,39 @@ function AdminAttendanceStaticTable({ currentSchoolYear = '', students = [], cla
             {showAttendanceStats ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}<span>{showAttendanceStats ? 'Ẩn thống kê' : 'Hiện thống kê'}</span>
           </button>
           <AdminLeaveRequestsButton schoolYear={currentSchoolYear} students={rows} anchorDate={summaryDate} reportMode={reportMode} disabled={attendanceLoadedYear !== currentSchoolYear || changes.size > 0} />
-          <button type="button" title="Xuất PDF" aria-label="Xuất PDF điểm danh" disabled={attendanceLoadedYear !== currentSchoolYear || changes.size > 0 || !rows.length} onClick={exportPdf} className="attendance-tool-button text-sky-700">
+          <button type="button" title="Xuất PDF" aria-label="Xuất PDF điểm danh" disabled={attendanceLoadedYear !== currentSchoolYear || changes.size > 0 || !filteredRows.length} onClick={exportPdf} className="attendance-tool-button text-sky-700">
             <Download className="h-4 w-4" /><span className="hidden sm:inline">Xuất PDF</span>
           </button>
           <button type="button" title={changes.size ? 'Đang lưu điểm danh' : 'Đóng'} disabled={changes.size > 0} aria-label="Đóng điểm danh" onClick={onClose} className="attendance-tool-button hover:text-rose-600"><X className="h-4 w-4" /></button>
         </div>
       </header>
 
-      <div className="shrink-0 border-b border-slate-200 px-3 py-2">
+      <div id="attendance-controls" hidden={!showControls} className="max-h-[35vh] shrink-0 overflow-y-auto border-b border-slate-200 px-3 py-2">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="flex flex-wrap items-center gap-1" aria-label="Lọc khối">
             <button type="button" onClick={selectAllClasses} aria-pressed={!activeGradeFilter && selectedClasses.length === 0} className="attendance-filter-button">Tất cả</button>
             {gradeFilters.map(grade => <button key={grade} type="button" onClick={() => selectGrade(grade)} aria-pressed={activeGradeFilter === grade} className="attendance-filter-button">Khối {grade}</button>)}
           </div>
           <div className="flex flex-wrap items-center gap-3 sm:ml-auto">
+            <label className="inline-flex items-center gap-2 text-xs text-slate-500">
+              Lọc vắng
+              <select aria-label="Lọc tình trạng vắng" value={absenceFilter} onChange={event => setAbsenceFilter(event.target.value)} className="h-8 min-w-0 rounded-md border border-slate-200 bg-white px-2 text-xs text-slate-700">
+                {Object.entries(absenceOptions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            {showsDays && reportMode !== 'day' && <label className="inline-flex items-center gap-2 text-xs text-slate-500">
+              Lọc theo
+              <select aria-label="Ngày lọc vắng" value={absenceDate} onChange={event => chooseAbsenceDate(event.target.value)} className="h-8 min-w-0 rounded-md border border-slate-200 bg-white px-2 text-xs text-slate-700">
+                <option value="">{reportMode === 'month' ? 'Cả tháng' : 'Cả tuần'}</option>
+                {days.map(date => <option key={toDateKey(date)} value={toDateKey(date)}>Ngày {formatVietnamDateKey(toDateKey(date))}</option>)}
+              </select>
+            </label>}
             {['day', 'week'].includes(reportMode) && <label className="inline-flex items-center gap-2 text-xs text-slate-500">{reportMode === 'week' ? 'Ngày trong tuần' : 'Ngày báo cáo'}
               <input type="date" aria-label={reportMode === 'week' ? 'Ngày trong tuần báo cáo' : 'Ngày báo cáo Zalo'} value={summaryDate} min={schoolYearStart} max={schoolYearEnd}
                 onChange={event => {
                   const value = event.target.value;
                   if (!value || value < `${parseYearStart(currentSchoolYear)}-09-01` || value > `${parseYearStart(currentSchoolYear) + 1}-05-31`) return;
+                  setAbsenceDate('');
                   const [year, month] = value.split('-').map(Number);
                   const found = months.find(item => item.year === year && item.month === month);
                   if (found && (selectedMonth.year !== year || selectedMonth.month !== month)) setSelectedMonth(found);
@@ -483,6 +523,7 @@ function AdminAttendanceStaticTable({ currentSchoolYear = '', students = [], cla
             <label className="inline-flex items-center gap-2 text-xs text-slate-500">
               Thời gian
               <select aria-label="Thời gian điểm danh" value={reportMode === 'month' ? selectedMonth.year + '-' + selectedMonth.month : reportMode} onChange={event => {
+                setAbsenceDate('');
                 if (['day', 'week', 'hk1', 'hk2', 'year'].includes(event.target.value)) {
                   if (event.target.value === 'week') setSummaryDate(value => boundWeekDate(value || firstSchoolDate));
                   setReportMode(event.target.value); return;
@@ -498,8 +539,11 @@ function AdminAttendanceStaticTable({ currentSchoolYear = '', students = [], cla
             </label>
           </div>
         </div>
-        <p aria-live="polite" className="mt-2 text-xs text-sky-700">Báo cáo {reportLabel.toLowerCase()} · Tổng CP/KP, sao chép Zalo và PDF theo khoảng đang chọn.</p>
-        {saveError && <p role="alert" className="attendance-save-error">{saveError}</p>}
+        <details className="mt-2 text-xs text-slate-500">
+          <summary className="w-fit cursor-pointer text-sky-700">Hướng dẫn lọc và xuất báo cáo</summary>
+          {showsDays && reportMode !== 'day' && <p className="mt-1">Bấm tiêu đề cột ngày để lọc riêng ngày đó; bấm lại để lọc cả {reportMode === 'month' ? 'tháng' : 'tuần'}.</p>}
+          <p className="mt-1">Lọc theo {absenceScopeLabel}. PDF theo danh sách hiển thị; tổng CP/KP, Zalo và thống kê theo {reportLabel.toLowerCase()} và đủ sĩ số khối/lớp.</p>
+        </details>
         {activeGradeFilter && activeGradeClasses.length > 1 && <div className="mt-2 flex flex-wrap items-center gap-1 border-t border-slate-100 pt-2" aria-label="Lọc lớp">
           <span className="mr-1 text-xs text-slate-500">Lớp</span>
           <button type="button" onClick={() => selectGrade(activeGradeFilter)} aria-pressed={selectedClasses.length === activeGradeClasses.length && activeGradeClasses.every(className => selectedClasses.includes(className))} className="attendance-filter-button">Cả khối {activeGradeFilter}</button>
@@ -508,6 +552,8 @@ function AdminAttendanceStaticTable({ currentSchoolYear = '', students = [], cla
           </button>)}
         </div>}
       </div>
+
+      {saveError && <p role="alert" className="attendance-save-error shrink-0">{saveError}</p>}
 
       <div className="flex min-h-0 flex-1 flex-col gap-2 p-2">
         <div className="attendance-table-scroll min-h-0 flex-1 overflow-auto overscroll-contain rounded-md border border-slate-200">
@@ -525,14 +571,15 @@ function AdminAttendanceStaticTable({ currentSchoolYear = '', students = [], cla
                 {showBirthDates && <th>Ngày sinh</th>}
                 {showsDays ? days.map(date => {
                   const dateKey = toDateKey(date), isToday = dateKey === todayDateKey;
-                  return <th key={dateKey} data-attendance-date={dateKey} aria-current={isToday ? 'date' : undefined} className={isToday ? 'attendance-today-column' : ''} title={isToday ? `Hôm nay, ${formatVietnamDateKey(dateKey)}` : formatVietnamDateKey(dateKey)}><span className="block">{formatShortDate(date)}</span><span className="block text-[10px] text-sky-100">{getShortDayLabel(date)}</span>{isToday && <span className="block text-[9px] font-medium">Hôm nay</span>}</th>;
+                  const filtered = absenceDate === dateKey;
+                  return <th key={dateKey} data-attendance-date={dateKey} aria-current={isToday ? 'date' : undefined} className={(isToday ? 'attendance-today-column ' : '') + (filtered ? '!bg-indigo-700 ring-2 ring-inset ring-indigo-300 ' : '')} title={isToday ? `Hôm nay, ${formatVietnamDateKey(dateKey)}` : formatVietnamDateKey(dateKey)}><button type="button" aria-label={`Lọc ngày ${formatVietnamDateKey(dateKey)}`} aria-pressed={filtered} onClick={() => chooseAbsenceDate(filtered ? '' : dateKey)} className="block w-full rounded px-0.5 py-1 text-inherit hover:bg-white/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"><span className="block">{formatShortDate(date)}</span><span className="block text-[10px] text-sky-100">{getShortDayLabel(date)}</span>{isToday && <span className="block text-[9px] font-medium">Hôm nay</span>}</button></th>;
                 }) : reportMonths.map(month => <th key={month.year + '-' + month.month} colSpan={2}>Tháng {month.month}</th>)}
                 <th rowSpan={showsDays ? 1 : 2} title="Có phép">CP</th><th rowSpan={showsDays ? 1 : 2} title="Không phép">KP</th><th rowSpan={showsDays ? 1 : 2}>Tổng</th>
               </tr>
               {!showsDays && <tr>{reportMonths.map(month => <React.Fragment key={month.year + '-' + month.month}><th>CP</th><th>KP</th></React.Fragment>)}</tr>}
             </thead>
             <tbody>
-              {!rowsWithStats.length ? <tr><td colSpan={(showsDays ? days.length : reportMonths.length * 2) + 5 + (showBirthDates ? 1 : 0)} className="py-8 text-center text-slate-400">Chưa có học sinh trong khối đang chọn.</td></tr> : rowsWithStats.map((row, rowIndex) => <tr key={row.student.id || row.student.fullName + '-' + row.student.birthDate} className={rowIndex % 2 ? 'bg-slate-50' : 'bg-white'}>
+              {!filteredRows.length ? <tr><td colSpan={(showsDays ? days.length : reportMonths.length * 2) + 5 + (showBirthDates ? 1 : 0)} className="py-8 text-center text-slate-400">{rowsWithStats.length ? 'Không có học sinh phù hợp bộ lọc trong khoảng thời gian đang chọn.' : 'Chưa có học sinh trong khối đang chọn.'}</td></tr> : filteredRows.map((row, rowIndex) => <tr key={row.student.id || row.student.fullName + '-' + row.student.birthDate} className={rowIndex % 2 ? 'bg-slate-50' : 'bg-white'}>
                 <td className="attendance-name-cell" title={row.student.fullName + (row.student.accessCode ? ' · ' + row.student.accessCode : '')}>
                   <div className="flex min-w-0 items-center gap-2">
                     {showPortraits && <div className="h-8 w-7 shrink-0 overflow-hidden rounded border border-slate-200 bg-white text-center text-sky-700"><AttendanceAvatar student={row.student} /></div>}
@@ -649,8 +696,8 @@ function InteractiveClassOpsManager({
   useEffect(() => {
     if (!SCOPED_AUTH_ENABLED || isAdmin) return undefined;
     const controller = new AbortController(); let busy = false;
-    const load = async () => { if (busy) return; busy=true; try { const data = await requestPrivateApi('data','classOps',{}, {signal:controller.signal}); if (!controller.signal.aborted) { setMonitorStudents(data.students);setAttendanceDocs(data.attendance);setTimetable(data.timetable);setRecords(data.attendance.find(item=>item.date===selectedDate)?.records||{}); } } catch(error) { if(!controller.signal.aborted) showNotification?.(error.message,'error'); } finally {busy=false;} };
-    void load();const timer=setInterval(()=>{void load();},15000);return()=>{controller.abort();clearInterval(timer);};
+    const load = async () => { if (busy) return; busy=true; try { const data = CLOUD_CORE_ENABLED ? await requestCoreData('classOps',{}, {signal:controller.signal}) : await requestPrivateApi('data','classOps',{}, {signal:controller.signal}); if (!controller.signal.aborted) { setMonitorStudents(data.students);setAttendanceDocs(data.attendance);if (data.timetable) setTimetable(data.timetable);setRecords(data.attendance.find(item=>item.date===selectedDate)?.records||{}); } } catch(error) { if(!controller.signal.aborted && error.name !== 'AbortError') showNotification?.(error.message,'error'); } finally {busy=false;} };
+    void load();const timer=setInterval(()=>{if (!document.hidden) void load();},15000);return()=>{controller.abort();clearInterval(timer);};
   }, [isAdmin, selectedDate, currentSchoolYear, showNotification]);
   useEffect(() => {
     if (SCOPED_AUTH_ENABLED && !isAdmin) return undefined;
@@ -686,7 +733,7 @@ function InteractiveClassOpsManager({
   useEffect(() => {
     if (SCOPED_AUTH_ENABLED && !isAdmin) return undefined;
     setRecords(attendanceDocs.find(item => item.schoolYear === currentSchoolYear && item.date === selectedDate
-      && item.className === activeClass && getStudentSchoolCode(item) === activeSchoolCode)?.records || {});
+      && normalizeSchoolClassName(item.className) === normalizeSchoolClassName(activeClass) && getStudentSchoolCode(item) === activeSchoolCode)?.records || {});
   }, [activeClass, activeSchoolCode, attendanceDocs, currentSchoolYear, selectedDate, isAdmin]);
 
   useEffect(() => {
@@ -729,7 +776,7 @@ function InteractiveClassOpsManager({
   const attendanceMap = useMemo(() => {
     const map = new Map();
     attendanceDocs.forEach(item => {
-      map.set(`${item.date}__${item.className}`, item.records || {});
+      map.set(`${item.date}__${getStudentSchoolCode(item)}__${normalizeSchoolClassName(item.className)}`, item.records || {});
     });
     return map;
   }, [attendanceDocs]);
@@ -740,8 +787,8 @@ function InteractiveClassOpsManager({
 
   const getStatsStatus = useCallback((student, date) => {
     const dateKey = toDateKey(date);
-    const className = getClassName(student);
-    const dayRecords = attendanceMap.get(`${dateKey}__${className}`);
+    const className = normalizeSchoolClassName(getClassName(student));
+    const dayRecords = attendanceMap.get(`${dateKey}__${getStudentSchoolCode(student)}__${className}`);
     if (!dayRecords) return null;
     return dayRecords[student.id]?.status || '';
   }, [attendanceMap]);

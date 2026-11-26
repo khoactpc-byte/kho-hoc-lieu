@@ -1,4 +1,4 @@
-import { doc, runTransaction } from 'firebase/firestore';
+import { doc, runTransaction } from './coreFirestore';
 import { appId, db } from '../config/firebase';
 import { sameData } from '../utils/dataEquality';
 import { profileRequestRejectedFields } from '../utils/profileRequestDecisions';

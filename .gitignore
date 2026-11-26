@@ -12,12 +12,19 @@ node_modules
 .test-tools/
 dist
 dist-ssr
+/dist-check/
+/output/
+/tmp/
+/.venv/
 *.local
 .env
+.private-migration/
 .env.*
 !.env.example
 
 # Local secrets/configuration
+/key firebase/
+/.netlify/
 mat_khau.txt
 src/mat_khau.txt
 cauhinh.json

@@ -59,6 +59,8 @@ export function useQuickScorebook(documentId, enabled, showNotification, identit
     try {
       const result = await saveScorebookCells({ documentId: id, metadata, patch,
         expectedEdits: { ...state.edits }, expectedSources: { ...state.sources }, ...options });
+      if (result.edits && typeof result.edits === 'object') state.edits = result.edits;
+      if (result.scoreSources && typeof result.scoreSources === 'object') state.sources = result.scoreSources;
       result.keys.forEach(key => {
         if (Object.hasOwn(submittedDrafts, key) && sameData(state.drafts[key], submittedDrafts[key])) delete state.drafts[key];
       });

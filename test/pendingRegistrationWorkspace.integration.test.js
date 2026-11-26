@@ -86,7 +86,7 @@ test('registration list reuses the reminder read, stays live and never refetches
     assert.equal(reads.length, 1, 'changing education level reuses the same read');
     await render(true, 'admin-one', 'thcs', [{ ...items[0], id: 'saved', registrationId: '2', sheetSync: { status: 'failed' } }]);
     assert.match(row(items[0].fullName).textContent, /Chờ đồng bộ Sheet/);
-    assert.equal([...row(items[0].fullName).querySelectorAll('button')].find(element => element.textContent.trim() === 'Đồng ý').disabled, false, 'raw Sheet rows without identity codes still match unfinished approvals');
+    assert.equal([...row(items[0].fullName).querySelectorAll('button')].find(element => element.textContent.trim() === 'Đồng bộ Sheet').disabled, false, 'raw Sheet rows without identity codes still match unfinished approvals');
     await render(true);
 
     await act(async () => interval());

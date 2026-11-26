@@ -2125,6 +2125,7 @@ export default function AdminSettingsWorkspace({
   educationLevel = '',
   initialPanel = 'general',
   onSaveSetting,
+  onSaveSettingsBatch,
   showNotification
 }) {
   const [yearDraft, setYearDraft] = useState(currentSchoolYear || '');
@@ -5107,8 +5108,10 @@ export default function AdminSettingsWorkspace({
     }
   };
 
+  const [isSaving, setIsSaving] = useState(false);
+
   useEffect(() => {
-    if (!changedSettings.nanTeachers || typeof onSaveSetting !== 'function') return undefined;
+    if (isSaving || !changedSettings.nanTeachers || typeof onSaveSetting !== 'function') return undefined;
     const payload = cleanTeachersDraft;
     const timer = window.setTimeout(() => {
       Promise.resolve(onSaveSetting('nanTeachers', payload)).catch(() => {
@@ -5116,10 +5119,10 @@ export default function AdminSettingsWorkspace({
       });
     }, 700);
     return () => window.clearTimeout(timer);
-  }, [changedSettings.nanTeachers, cleanTeachersDraft, onSaveSetting, showNotification]);
+  }, [isSaving, changedSettings.nanTeachers, cleanTeachersDraft, onSaveSetting, showNotification]);
 
   useEffect(() => {
-    if (!changedSettings.tqkTeachers || typeof onSaveSetting !== 'function') return undefined;
+    if (isSaving || !changedSettings.tqkTeachers || typeof onSaveSetting !== 'function') return undefined;
     const payload = cleanTqkTeachersDraft;
     const timer = window.setTimeout(() => {
       Promise.resolve(onSaveSetting('tqkTeachers', payload)).catch(() => {
@@ -5127,7 +5130,7 @@ export default function AdminSettingsWorkspace({
       });
     }, 700);
     return () => window.clearTimeout(timer);
-  }, [changedSettings.tqkTeachers, cleanTqkTeachersDraft, onSaveSetting, showNotification]);
+  }, [isSaving, changedSettings.tqkTeachers, cleanTqkTeachersDraft, onSaveSetting, showNotification]);
 
   const saveTeachersDraftNow = (rows) => {
     if (typeof onSaveSetting !== 'function') return;
@@ -5463,46 +5466,55 @@ export default function AdminSettingsWorkspace({
     showNotification?.(`Đã xóa phân công khối ${gradeKey} của năm ${selectedSchoolYear}.`);
   };
 
-  const [isSaving, setIsSaving] = useState(false);
-
   const saveAll = async () => {
     if (isSaving) return;
-    const saveTasks = [];
-    if (changedSettings.schoolYear) saveTasks.push(onSaveSetting('schoolYear', yearDraft));
-    if (changedSettings.principalName) saveTasks.push(onSaveSetting('principalName', principalDraft.trim()));
-    if (changedSettings.pcResponsibleName) saveTasks.push(onSaveSetting('pcResponsibleName', pcResponsibleDraft.trim()));
-    if (changedSettings.pcResponsibleByYear) saveTasks.push(onSaveSetting('pcResponsibleByYear', pcResponsibleByYearDraft));
-    if (changedSettings.inputYearLocks) saveTasks.push(onSaveSetting('inputYearLocks', inputLocksDraft));
-    if (changedSettings.transcriptFirstSchoolYear) saveTasks.push(onSaveSetting('transcriptFirstSchoolYear', transcriptFirstYearDraft));
-    if (changedSettings.transcriptStartDates) saveTasks.push(onSaveSetting('transcriptStartDates', transcriptStartDatesDraft));
-    if (changedSettings.transcriptEndDates) saveTasks.push(onSaveSetting('transcriptEndDates', transcriptEndDatesDraft));
-    if (changedSettings.transcriptGrade9EndDates) saveTasks.push(onSaveSetting('transcriptGrade9EndDates', transcriptGrade9EndDatesDraft));
-    if (changedSettings.transcriptStartSigners) saveTasks.push(onSaveSetting('transcriptStartSigners', transcriptStartSignersDraft));
-    if (changedSettings.transcriptEndSigners) saveTasks.push(onSaveSetting('transcriptEndSigners', transcriptEndSignersDraft));
-    if (changedSettings.nanTeachers) saveTasks.push(onSaveSetting('nanTeachers', cleanTeachersDraft));
-    if (changedSettings.tqkTeachers) saveTasks.push(onSaveSetting('tqkTeachers', cleanTqkTeachersDraft));
-    if (changedSettings.thdTeachers) saveTasks.push(onSaveSetting('thdTeachers', cleanThdTeachersDraft));
-    if (changedSettings.thdSubjects) saveTasks.push(onSaveSetting('thdSubjects', cleanThdSubjectsDraft));
-    if (changedSettings.thdClasses) saveTasks.push(onSaveSetting('thdClasses', cleanThdClassesDraft));
-    if (changedSettings.classTeacherAssignments) saveTasks.push(onSaveSetting('classTeacherAssignments', buildAssignmentsForSave()));
-    if (changedSettings.teachingAssignments || changedSettings.thdTeachingAssignments) {
-      const draft = changedSettings.thdTeachingAssignments ? thdDraft : teachingDraft;
-      const key = changedSettings.thdTeachingAssignments ? 'thdTeachingAssignments' : 'teachingAssignments';
-      const payload = buildTeachingAssignmentsForSave();
-      saveTasks.push(onSaveSetting(key, payload, { baseValue: draft.base })
-        .then(() => draft.acknowledge(draft.value, payload)));
-    }
-    if (!saveTasks.length) {
+    const batchPatch = {};
+    if (changedSettings.principalName) batchPatch.principalName = principalDraft.trim();
+    if (changedSettings.pcResponsibleName) batchPatch.pcResponsibleName = pcResponsibleDraft.trim();
+    if (changedSettings.pcResponsibleByYear) batchPatch.pcResponsibleByYear = pcResponsibleByYearDraft;
+    if (changedSettings.inputYearLocks) batchPatch.inputYearLocks = inputLocksDraft;
+    if (changedSettings.transcriptFirstSchoolYear) batchPatch.transcriptFirstSchoolYear = transcriptFirstYearDraft;
+    if (changedSettings.transcriptStartDates) batchPatch.transcriptStartDates = transcriptStartDatesDraft;
+    if (changedSettings.transcriptEndDates) batchPatch.transcriptEndDates = transcriptEndDatesDraft;
+    if (changedSettings.transcriptGrade9EndDates) batchPatch.transcriptGrade9EndDates = transcriptGrade9EndDatesDraft;
+    if (changedSettings.transcriptStartSigners) batchPatch.transcriptStartSigners = transcriptStartSignersDraft;
+    if (changedSettings.transcriptEndSigners) batchPatch.transcriptEndSigners = transcriptEndSignersDraft;
+    if (changedSettings.nanTeachers) batchPatch.nanTeachers = cleanTeachersDraft;
+    if (changedSettings.tqkTeachers) batchPatch.tqkTeachers = cleanTqkTeachersDraft;
+    if (changedSettings.thdTeachers) batchPatch.thdTeachers = cleanThdTeachersDraft;
+    if (changedSettings.thdSubjects) batchPatch.thdSubjects = cleanThdSubjectsDraft;
+    if (changedSettings.thdClasses) batchPatch.thdClasses = cleanThdClassesDraft;
+    if (changedSettings.classTeacherAssignments) batchPatch.classTeacherAssignments = buildAssignmentsForSave();
+
+    const batchEntries = Object.entries(batchPatch);
+    const hasAssignmentChange = Boolean(changedSettings.teachingAssignments || changedSettings.thdTeachingAssignments);
+    if (!batchEntries.length && !changedSettings.schoolYear && !hasAssignmentChange) {
       showNotification?.('Không có thay đổi để lưu.');
       return;
     }
-    
+
     setIsSaving(true);
     showNotification?.('Đang lưu cài đặt...', 'info');
     try {
-      const results = await Promise.allSettled(saveTasks);
-      const failed = results.find(result => result.status === 'rejected');
-      if (failed) throw failed.reason;
+      if (batchEntries.length) {
+        if (typeof onSaveSettingsBatch === 'function') {
+          await onSaveSettingsBatch(batchPatch);
+        } else if (typeof onSaveSetting === 'function') {
+          for (const [key, value] of batchEntries) {
+            await onSaveSetting(key, value);
+          }
+        }
+      }
+      if (changedSettings.schoolYear && typeof onSaveSetting === 'function') {
+        await onSaveSetting('schoolYear', yearDraft);
+      }
+      if (hasAssignmentChange && typeof onSaveSetting === 'function') {
+        const draft = changedSettings.thdTeachingAssignments ? thdDraft : teachingDraft;
+        const key = changedSettings.thdTeachingAssignments ? 'thdTeachingAssignments' : 'teachingAssignments';
+        const payload = buildTeachingAssignmentsForSave();
+        await onSaveSetting(key, payload, { baseValue: draft.base });
+        draft.acknowledge(draft.value, payload);
+      }
       showNotification?.('Đã lưu cài đặt.');
     } catch (error) {
       showNotification?.(`Chưa lưu đủ cài đặt: ${error.message || 'hãy thử lại'}`, 'error');
@@ -5589,7 +5601,7 @@ export default function AdminSettingsWorkspace({
                       <select aria-label="Năm sớm nhất trong học bạ" value={transcriptFirstYearDraft} onChange={event => setTranscriptFirstYearDraft(event.target.value)} className="h-9 rounded-lg border border-amber-200 bg-white px-3">
                         {TRANSCRIPT_FIRST_YEAR_OPTIONS.map(year => <option key={year} value={year}>{year}{year === '2025-2026' ? ' (mặc định)' : ''}</option>)}
                       </select>
-                      <span className="w-full text-xs text-slate-500">Học bạ tự lấy điểm đã có từ mốc này. Chọn năm sớm hơn khi cần in lại học bạ cũ, rồi bấm Lưu.</span>
+                      <span className="w-full text-xs text-slate-500">Mốc này áp dụng khi xem hoặc in học bạ nhiều năm. Để mở học bạ của một năm trước mốc, chọn trực tiếp năm đó trên thanh quản trị.</span>
                     </label>
                     <div className="overflow-x-auto rounded-2xl border border-amber-100 bg-white">
                       <table className="w-full min-w-[1680px] border-collapse text-sm">

@@ -81,6 +81,20 @@ function fixture() {
   return { store, service, publish, answer, privateAttempt, bookPath };
 }
 
+test('admin can manage teacher quizzes in either campus while teacher assignments and year locks remain enforced', async () => {
+  const f = fixture(), admin = { role: 'admin', uid: 'admin-support' };
+  for (const [index, schoolCode] of ['NAN', 'TQK'].entries()) {
+    const quizId = `admin-school-${index}`;
+    const quiz = { ...defaultQuiz(), schoolCode, grade: '9', scoreTarget: null };
+    await assert.rejects(f.service.publish(teacher, { quizId, quiz, expectedVersion: null }), /phân công/);
+    const published = await f.service.publish(admin, { quizId, quiz, expectedVersion: null });
+    assert.equal(published.quiz.schoolCode, schoolCode);
+    assert.equal((await f.service.read(admin, { quizId })).quiz.grade, '9');
+  }
+  f.store.put(`${root}/settings/global`, { schoolYear: '2026-2027', inputYearLocks: { '2026-2027': true } });
+  await assert.rejects(f.service.publish(admin, { quizId: 'locked', quiz: defaultQuiz(), expectedVersion: null }), /khóa/);
+});
+
 test('server quiz replaces the public answer bank, hides keys and archives, and resumes one pinned attempt', async () => {
   const f = fixture();
   f.store.put(`${root}/lesson_quizzes/quiz-one`, { ...defaultQuiz(), updatedAt: 55, leakedField: 'old-key' });
@@ -185,6 +199,8 @@ test('automatic points preserve manual zero, cleared cells and other subjects; r
 
 test('publication refuses invalid keys, calculated columns, stale changes, cross-scope moves and archives stay private', async () => {
   const f = fixture(); const published = await f.publish(); const before = f.store.dump();
+  assert.equal(f.store.get(`${root}/learning_updates/quiz-quiz-one`).enabled, true);
+  assert.equal(JSON.stringify(f.store.get(`${root}/learning_updates/quiz-quiz-one`)).includes('SECRET'), false);
   await assert.rejects(f.service.publish(teacher, { quizId: 'quiz-one', quiz: { title: 'new' }, expectedVersion: 'stale' }), /vừa sửa/);
   await assert.rejects(f.service.publish({ ...teacher, schoolCode: 'OTHER' }, { quizId: 'quiz-one', quiz: {}, expectedVersion: published.quiz.serverVersion }), /phân công/);
   await assert.rejects(f.service.publish({ role: 'admin', uid: 'admin' }, { quizId: 'quiz-one', quiz: { grade: '7' }, expectedVersion: published.quiz.serverVersion }), /phạm vi/);
@@ -230,6 +246,7 @@ test('clearing a quiz removes public/private answers only after a valid atomic c
   const cleared = await f.service.clear(teacher, { quizId: 'quiz-one', expectedVersion: published.quiz.serverVersion });
   assert.equal(cleared.quiz.quizData, null); assert.equal(cleared.quiz.content, '');
   assert.equal(f.store.get(`${root}/lesson_quizzes/quiz-one`).hasContent, false);
+  assert.equal(f.store.get(`${root}/learning_updates/quiz-quiz-one`).enabled, false);
   await assert.rejects(f.service.submit(student, { attemptId: opened.attemptId, answers: f.answer(opened.attemptId) }), /đổi đề/);
   await f.publish(defaultQuiz(), { expectedVersion: cleared.quiz.serverVersion });
   assert.equal(f.store.get(`${root}/lesson_quizzes/quiz-one`).hasContent, true);

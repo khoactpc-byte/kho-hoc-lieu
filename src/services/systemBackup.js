@@ -1,4 +1,5 @@
-import { collection, deleteField, doc, getDocFromServer, getDocsFromServer, runTransaction } from 'firebase/firestore';
+import { collection, deleteField, doc, getDocFromServer, getDocsFromServer, runTransaction } from './coreFirestore';
+import {CLOUD_CORE_ENABLED,requestCoreData} from './cloudCore';
 import { sameData } from '../utils/dataEquality';
 import { appId, db } from '../config/firebase';
 import { BACKUP_COLLECTIONS, buildAtomicRestorePlan, validateRestoreSnapshot } from '../utils/backupManifest';
@@ -10,7 +11,8 @@ const dataCollection = name => collection(db, 'artifacts', appId, 'public', 'dat
 const globalRef = () => doc(dataCollection('settings'), 'global');
 
 export async function captureSystemSnapshot(schoolYear) {
-  if (SERVER_SYSTEM_ENABLED) return captureServerSnapshot(schoolYear);
+  if (SERVER_SYSTEM_ENABLED && !CLOUD_CORE_ENABLED) return captureServerSnapshot(schoolYear);
+  const coreRevision=CLOUD_CORE_ENABLED?(await requestCoreData('status')).revision:null;
   const startedAt = Date.now();
   const collections = {};
   // Fetch a bounded number of collections concurrently; fail closed on any unreadable collection.
@@ -31,11 +33,15 @@ export async function captureSystemSnapshot(schoolYear) {
     const pieces = (await getDocsFromServer(ref)).docs.map(item => item.data());
     teachingAssignments = await assembleGeneration(metadata, metadata.generation ? pieces : pieces.filter(piece => piece.index < metadata.chunkCount));
   } else if (metadata?.value) teachingAssignments = metadata.value;
-  await runTransaction(db, async transaction => {
+  const checkSettings=async transaction => {
     const global = (await transaction.get(globalRef())).data();
     const assignments = (await transaction.get(parent)).data();
     if (!sameData(global, originalSettings) || !sameData(assignments, metadata)) throw new Error('Thiết lập hoặc phân công vừa thay đổi trong lúc sao lưu. Thử lại để lấy bản đầy đủ.');
-  });
+  };
+  if(CLOUD_CORE_ENABLED){
+    await checkSettings({get:getDocFromServer});
+    if((await requestCoreData('status')).revision!==coreRevision)throw new Error('Dữ liệu Cloudflare vừa thay đổi trong khi sao lưu. Thử lại để lấy bản đầy đủ.');
+  }else await runTransaction(db,checkSettings);
   return { version: 2, createdAt: Date.now(), schoolYear, collections, settings,
     teachingAssignments: teachingAssignments || {},
     manifest: { counts: Object.fromEntries(Object.entries(collections).map(([name, rows]) => [name, rows.length])),
@@ -44,6 +50,7 @@ export async function captureSystemSnapshot(schoolYear) {
 }
 
 export async function restoreAtomicSnapshot(snapshot, { mailboxRows = null } = {}) {
+  if(CLOUD_CORE_ENABLED)throw new Error('Bản sao này gồm dữ liệu ở hai hệ thống. Chưa hỗ trợ phục hồi toàn bộ bằng công cụ Firebase cũ; chưa thay đổi dữ liệu.');
   validateRestoreSnapshot(snapshot);
   if (snapshot.version === 3) {
     if (!SERVER_SYSTEM_ENABLED) throw new Error('Bản sao lưu đầy đủ cần bật công cụ phục hồi máy chủ.');

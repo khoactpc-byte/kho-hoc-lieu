@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { LEGACY_REGISTRATION_HEADERS } from './helpers/registrationHeaders.js';
 
 const source = readFileSync(new URL('../apps-script/dang-ky-hoc-sinh/code_dangky.gs', import.meta.url), 'utf8');
 const mainSource = readFileSync(new URL('../apps-script/code_hoclieu.gs', import.meta.url), 'utf8');
@@ -10,9 +11,12 @@ function fixture() {
   let locked = false;
   const files = new Map(), trashed = [];
   const row = Array(60).fill(''); row[26] = url('new-photo-id'); row[49] = 'HS001';
-  const rows = [Array(60).fill(''), row];
+  const rows = [[...LEGACY_REGISTRATION_HEADERS, 'Dân tộc', 'Ngày cấp', 'CCCD hoặc cmnd cha', 'CCCD hoặc CMND mẹ', 'Link ảnh cư trú'], row];
   const checkpoint = ['an', 'stable-an', 2, 'job-2', 2, 0, '2026-2027', 'HS001'];
-  const book = { getSheetByName: name => name === 'Data' ? { getDataRange: () => ({ getValues: () => rows }) }
+  const dataSheet = { getLastColumn: () => rows[0].length, getLastRow: () => rows.length,
+    getRange: (row, column, height = 1, width = 1) => ({ getValues: () => Array.from({ length: height }, (_, i) => Array.from({ length: width }, (_, j) => rows[row + i - 1]?.[column + j - 1] ?? '')) }),
+    getDataRange: () => ({ getValues: () => rows }) };
+  const book = { getSheetByName: name => name === 'Data' ? dataSheet
     : name === 'STUDENT_SYNC_STATE' ? { getDataRange: () => ({ getValues: () => [[], checkpoint] }) } : null };
   const context = vm.createContext({
     SpreadsheetApp: { openById: () => book, flush() {} },

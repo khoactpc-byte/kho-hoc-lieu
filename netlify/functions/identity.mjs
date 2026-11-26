@@ -56,9 +56,11 @@ export async function handler(event) {
       claims = { role: 'student', appId, studentId: student.id, accessCode: code, schoolYear: extractSchoolYearFromText(student.schoolYear, ''),
         studentIds: eligibleStudentProfiles(records, settings.schoolYear).map(item => item.id),
         grade: String(student.className || '').match(/^[1-9]\d*/)?.[0] || String(student.grade || ''), schoolCode: student.schoolCode || 'UNKNOWN', className: student.className || '' };
-      const session = await call({ action: 'createVerifiedStudentSession', student: { id: student.id, accessCode: code,
+      const session = await call({ action: 'createVerifiedStudentSession', password: payload.password, student: { id: student.id, accessCode: code,
         fullName: student.fullName || '', className: student.className || '', schoolYear: student.schoolYear || '', schoolCode: student.schoolCode || '' } });
+      if (!Number.isSafeInteger(session.studentProfile?.accountVersion) || session.studentProfile.accountVersion < 0) throw new Error('Máy chủ chưa hỗ trợ mật khẩu học sinh.');
       studentSessionToken = session.studentSessionToken;
+      claims.sessionVersion = Number(session.studentProfile?.accountVersion) || 0;
       leaseToken = studentSessionToken; originalExpiresAt = Number(session.expiresAt);
       claims.studentKey = student.studentKey || student.accessCode;
     } else if (payload.kind === 'staff') {
@@ -75,7 +77,7 @@ export async function handler(event) {
     } else return respond(400, { error: 'Loại đăng nhập không hợp lệ.' });
     const lease = await issueSessionLease({ store, appId, uid, token: leaseToken, expiresAt: originalExpiresAt, identity: claims });
     const firebaseToken = await auth.createCustomToken(uid, { ...claims, sessionId: lease.sessionId });
-    return respond(200, { firebaseToken, ...lease, ...(student ? { student, studentSessionToken } : {}) });
+    return respond(200, { firebaseToken, ...lease, ...(student ? { student, studentSessionToken, studentPasswordVerified: true } : {}) });
   } catch (error) {
     // Never include service-account credentials or remote response bodies in logs/client errors.
     console.error('Identity exchange failed:', error.code || error.name);

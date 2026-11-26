@@ -1,4 +1,5 @@
-import { collection, doc, runTransaction } from 'firebase/firestore';
+import { collection, doc, getDocFromServer, runTransaction } from './coreFirestore';
+import { CLOUD_CORE_ENABLED } from './cloudCore';
 import { sameData } from '../utils/dataEquality';
 import { db, appId } from '../config/firebase';
 import { promotionGlobalRef, requirePromotionLease, writePromotionCheckpoint } from './schoolYearPromotion';
@@ -9,11 +10,14 @@ export async function applyStudentTransitions(operations, job, scorebookGuards =
   const records = name => collection(db, 'artifacts', appId, 'public', 'data', name);
   let created = 0;
   for (let offset = 0; offset < Math.max(operations.length, 1); offset += 100) {
+    const externalScorebooks = CLOUD_CORE_ENABLED && scorebookGuards.length
+      ? await Promise.all(scorebookGuards.map(guard => getDocFromServer(guard.ref)))
+      : null;
     created += await runTransaction(db, async transaction => {
       const group = operations.slice(offset, offset + 100);
       const existing = await Promise.all(group.map(operation => transaction.get(operation.ref)));
       const sources = await Promise.all(group.map(operation => operation.sourceRef ? transaction.get(operation.sourceRef) : null));
-      const scorebooks = await Promise.all(scorebookGuards.map(guard => transaction.get(guard.ref)));
+      const scorebooks = externalScorebooks || await Promise.all(scorebookGuards.map(guard => transaction.get(guard.ref)));
       const settings = (await transaction.get(promotionGlobalRef())).data();
       if (settings?.maintenance?.active) throw new Error('Hệ thống đang sao lưu hoặc phục hồi. Chưa chuyển năm.');
       if (job) requirePromotionLease(settings, job);
@@ -60,7 +64,7 @@ export async function applyStudentTransitions(operations, job, scorebookGuards =
           reservations.set(code, next); transaction.set(doc(records('student_code_registry'), code), next);
         }
         const syncRevision = Number(current?.syncRevision || 0) + 1, jobId = `${operation.ref.id}--${globalThis.crypto.randomUUID()}`;
-        transaction.set(operation.ref, { ...operation.data, studentKey: stableKey, syncRevision, sheetSync: { status: 'pending', jobId, updatedAt: Date.now() } }, { merge: operation.type !== 'create' });
+        transaction.set(operation.ref, { ...operation.data, studentKey: stableKey, syncRevision, sheetSync: { status: 'pending', jobId, updatedAt: Date.now() } }, operation.type !== 'create' ? { merge: true } : undefined);
         transaction.set(doc(records('student_sync_jobs'), jobId), { studentId: operation.ref.id, studentKey: stableKey, revision: syncRevision, status: 'pending', createdAt: Date.now(), actor: 'school-year-transition' });
         if (operation.type === 'create') count += 1;
       });

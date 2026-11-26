@@ -3,16 +3,34 @@ import { getStudentSchoolCode } from '../utils/schoolClasses';
 export const PROFILE_INTAKE_ENABLED=import.meta.env?.VITE_PROFILE_INTAKE_ENABLED==='true';
 export async function requestProfileIntake(action,payload={}, {signal,fetchImpl=fetch,storage=window.sessionStorage}={}){
   const controller=new AbortController(),abort=()=>controller.abort();signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();
+  const sessionKeys={adminSessionToken:ADMIN_SERVER_SESSION_STORAGE_KEY,staffSessionToken:STAFF_SERVER_SESSION_STORAGE_KEY,studentSessionToken:'khl-student-server-session-v1'};
+  const session=Object.fromEntries(Object.entries(sessionKeys).map(([name,key])=>[name,storage.getItem(key) || '']));
+  const sessionChanged=()=>Object.entries(sessionKeys).some(([name,key])=>(storage.getItem(key) || '')!==session[name]);
+  const requireCurrent=()=>{
+    if(signal?.aborted || sessionChanged())throw new DOMException('Phiên hoặc màn hình đã thay đổi.','AbortError');
+    if(controller.signal.aborted)throw new DOMException('Yêu cầu đã hết thời gian chờ.','AbortError');
+  };
   const timer=setTimeout(abort,35000);
   try{
+    requireCurrent();
     const response=await fetchImpl('/.site/profile-intake',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},signal:controller.signal,
-      body:JSON.stringify({...payload,action,adminSessionToken:storage.getItem(ADMIN_SERVER_SESSION_STORAGE_KEY) || '',staffSessionToken:storage.getItem(STAFF_SERVER_SESSION_STORAGE_KEY) || '',studentSessionToken:storage.getItem('khl-student-server-session-v1') || ''})});
+      body:JSON.stringify({...payload,action,...session})});
+    requireCurrent();
     let result;try{result=await response.json();}catch{throw new Error('Máy chủ tiếp nhận chưa phản hồi đúng. Giữ trang mở để thử lại.');}
+    requireCurrent();
+    if(!result || typeof result!=='object' || Array.isArray(result))throw new Error('Máy chủ tiếp nhận chưa phản hồi đúng. Giữ trang mở để thử lại.');
     if(!response.ok)throw Object.assign(new Error(result.error || 'Chưa tiếp nhận được hồ sơ. Nội dung đang nhập vẫn được giữ.'),{status:response.status});
+    const record=value=>Boolean(value && typeof value==='object' && !Array.isArray(value));
+    const valid=action==='submit'?typeof result.id==='string' && result.id.startsWith('intake-') && result.status==='pending'
+      :['review','applied','apply'].includes(action)?record(result.request) && result.request.id===payload.id && record(result.request.review)
+      :['check','mine','list'].includes(action)?Array.isArray(result.requests)
+      :action==='overrides'?Array.isArray(result.overrides)
+      :action==='profile'?record(result.fields):true;
+    if(!valid)throw new Error('Máy chủ chưa trả đủ dữ liệu hồ sơ. Giữ nội dung đang làm và tải lại để đối chiếu.');
     if(['submit','review','applied','apply'].includes(action) && typeof window!=='undefined')window.dispatchEvent(new window.Event('profile-intake-updated'));
     return result;
   }catch(error){
-    if(signal?.aborted)throw new DOMException('Đã đóng hồ sơ.','AbortError');
+    if(signal?.aborted || sessionChanged())throw new DOMException('Phiên hoặc màn hình đã thay đổi.','AbortError');
     if(error.name==='AbortError' || error instanceof TypeError)throw new Error('Kết nối bị gián đoạn. Nội dung vẫn được giữ; bấm gửi lại để kiểm tra cùng yêu cầu.',{cause:error});
     throw error;
   }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}

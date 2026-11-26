@@ -14,7 +14,8 @@ import { resolveScorebookDocument, scorebookDocumentId } from '../utils/scoreboo
 import { transcriptFirstYear } from '../utils/transcriptSettings';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { collection, onSnapshot } from 'firebase/firestore';
+import * as firestoreModule from '../services/coreFirestore';
+import { collection, onSnapshot } from '../services/coreFirestore';
 import { ChevronLeft, ChevronRight, Download, Save, X } from 'lucide-react';
 import { appId, db } from '../config/firebase';
 import scorebookTemplate from '../data/scorebookTemplate.json';
@@ -53,9 +54,7 @@ const coerceDisplayText = (value) => {
 
 const decodeDisplayText = (value) => {
   const text = coerceDisplayText(value);
-  return text
-    .replace(/\\u([0-9a-fA-F]{4})/g, (_, code) => String.fromCharCode(parseInt(code, 16)))
-    .replace(/u([0-9a-fA-F]{4})/g, (_, code) => String.fromCharCode(parseInt(code, 16)));
+  return text.replace(/\\u([0-9a-fA-F]{4})/g, (_, code) => String.fromCharCode(parseInt(code, 16)));
 };
 
 const decodeSemesterDisplayText = (value, preferredSemester = 'hk2') => {
@@ -715,6 +714,7 @@ function TeacherSignatureImage({ url, alt = 'Chu ky giao vien', style = {} }) {
 export default function ScorebookWorkspace({
   grade,
   allowedGrades = ['6', '7', '8', '9'],
+  lockedSchool = false,
   initialMode = 'scorebook',
   initialSchoolCode = DEFAULT_SCHOOL_CODE,
   currentSchoolYear,
@@ -858,24 +858,45 @@ export default function ScorebookWorkspace({
 
   const { edits, setEdits, isDirty, lastSavedAt, loaded: scorebookLoaded, columnWidths: columnWidthsBySheet, save: saveDraft } = useScorebookDraft(docId, showNotification, draftDocuments);
 
+  const scopedGradesKey = lockedSchool
+    ? [...new Set((Array.isArray(allowedGrades) ? allowedGrades : []).map(String).filter(Boolean))].sort().join(',')
+    : '';
+  const resolveFirestoreHelper = name => firestoreModule[name];
+
   useEffect(() => {
-    const ref = collection(db, 'artifacts', appId, 'public', 'data', 'scorebooks');
+    const baseRef = collection(db, 'artifacts', appId, 'public', 'data', 'scorebooks');
+    const queryFn = resolveFirestoreHelper('query');
+    const whereFn = resolveFirestoreHelper('where');
+    const gradesList = scopedGradesKey ? scopedGradesKey.split(',') : [];
+    const ref = lockedSchool && gradesList.length && queryFn && whereFn
+      ? queryFn(baseRef, whereFn('schoolCode', '==', scorebookSchoolCode), whereFn('grade', 'in', gradesList))
+      : baseRef;
     return onSnapshot(ref, (snapshot) => {
       setSavedScorebooks({ loaded: true, documents: snapshot.docs.map(item => ({ ...item.data(), id: item.id })) });
     }, () => {
       showNotification?.('Chưa tải đủ dữ liệu sổ điểm liên năm cho học bạ.', 'error');
     });
-  }, [showNotification]);
+  }, [showNotification, lockedSchool, scorebookSchoolCode, scopedGradesKey]);
 
   useEffect(() => {
-    const ref = collection(db, 'artifacts', appId, 'public', 'data', 'class_attendance');
+    const baseRef = collection(db, 'artifacts', appId, 'public', 'data', 'class_attendance');
+    const queryFn = resolveFirestoreHelper('query');
+    const whereFn = resolveFirestoreHelper('where');
+    const gradesList = scopedGradesKey ? scopedGradesKey.split(',') : [];
+    const ref = lockedSchool && gradesList.length && queryFn && whereFn
+      ? queryFn(baseRef, whereFn('schoolCode', '==', scorebookSchoolCode), whereFn('grade', 'in', gradesList))
+      : baseRef;
     return onSnapshot(ref, (snapshot) => {
       setAttendanceDocs(snapshot.docs
         .map(item => ({ ...item.data(), id: item.id })));
     }, () => {
       showNotification?.('Chưa tải được dữ liệu điểm danh.', 'error');
     });
-  }, [showNotification]);
+  }, [showNotification, lockedSchool, scorebookSchoolCode, scopedGradesKey]);
+
+  useEffect(() => {
+    setTranscriptPrintSelection(null);
+  }, [grade, currentSchoolYear]);
 
   useEffect(() => {
     setPrintPageIndex(0);
@@ -3695,7 +3716,7 @@ export default function ScorebookWorkspace({
       <div className="scorebook-print-root min-h-0 flex-1 rounded-lg border border-slate-200 bg-white shadow-sm overflow-hidden print:h-auto print:rounded-none print:border-0 print:shadow-none">
         <ScorebookToolbar
           mode={workspaceMode}
-          onModeChange={mode => { setWorkspaceMode(mode); setPreviewMode(false); }}
+          onModeChange={mode => { setWorkspaceMode(mode); setPreviewMode(false); setTranscriptPrintSelection(null); }}
           schoolYear={currentSchoolYear}
           isDirty={isDirty}
           lastSavedText={lastSavedText}

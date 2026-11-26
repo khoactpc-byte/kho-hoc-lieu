@@ -45,16 +45,19 @@ export async function loadBundledStudentProfileLocations(params = {}) {
   if (params.action === 'birthPlaceProvince') {
     const data = await bundledDirectory('birth');
     const province = String(params.province || '').trim();
-    const districts = data.districtsByProvince[province] || [];
-    const prefix = `${province}|||`;
+    const directoryKey = studentProfileProvinceDirectoryKey(province, Object.keys(data.districtsByProvince));
+    const districts = data.districtsByProvince[directoryKey] || [];
+    const prefix = `${directoryKey}|||`;
     const communesByDistrict = Object.fromEntries(Object.entries(data.communesByDistrict)
-      .filter(([key]) => key.startsWith(prefix)));
+      .filter(([key]) => key.startsWith(prefix))
+      .map(([key, items]) => [`${province}|||${key.slice(prefix.length)}`, items]));
     return { success: true, province, districts, communesByDistrict, revision: data.revision };
   }
   if (params.action === 'communes') {
     const data = await bundledDirectory('address');
     const province = String(params.province || '').trim();
-    const items = [...new Set([...(data.communes[province] || []), ...(data.communes[''] || [])])]
+    const directoryKey = studentProfileProvinceDirectoryKey(province, Object.keys(data.communes));
+    const items = [...new Set([...(data.communes[directoryKey] || []), ...(data.communes[''] || [])])]
       .sort((a, b) => a.localeCompare(b, 'vi'));
     return { success: true, province, items, revision: data.revision };
   }

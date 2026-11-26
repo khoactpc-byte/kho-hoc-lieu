@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, limit, onSnapshot, query, where } from '../services/coreFirestore';
 import { CalendarDays, ChevronLeft, ChevronRight, Loader2, X } from 'lucide-react';
 import { appId, db } from '../config/firebase';
 import AttendanceCopyButton from './AttendanceCopyButton';
@@ -7,6 +7,7 @@ import { useAttendanceEdits } from '../hooks/useAttendanceEdits';
 import { applyAttendanceEntry, attendanceCellKey, buildAttendanceSummary } from '../utils/attendance';
 import { requestPrivateApi } from '../services/serverQuizClient';
 import { SCOPED_AUTH_ENABLED } from '../services/scopedIdentity';
+import {CLOUD_CORE_ENABLED,requestCoreData} from '../services/cloudCore';
 import { attendanceDocumentId } from '../utils/classNormalization';
 import { getStudentSchoolCode, normalizeSchoolClassName } from '../utils/schoolClasses';
 
@@ -82,13 +83,13 @@ export default function ClassMonitorAttendance({ currentSchoolYear, currentStude
       setLoaded(previous => ({ ...previous, attendance: true }));
     };
     let timer;
-    if (allowed && SCOPED_AUTH_ENABLED) {
+    if (allowed && (CLOUD_CORE_ENABLED || SCOPED_AUTH_ENABLED)) {
       let busy = false;
       const load = async () => {
         if (busy || !current()) return;
         busy = true;
         try {
-          const data = await requestPrivateApi('data', 'classOps', {}, { signal: controller.signal });
+          const data = await (CLOUD_CORE_ENABLED?requestCoreData('classOps',{}, {signal:controller.signal}):requestPrivateApi('data', 'classOps', {}, { signal: controller.signal }));
           if (current()) { setError(''); applyStudents(data.students || []); applyAttendance(data.attendance || []); }
         } catch (problem) { failed(problem); }
         finally { busy = false; }

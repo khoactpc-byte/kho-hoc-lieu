@@ -1,6 +1,8 @@
 import { cleanIntakeChanges } from '../src/utils/profileIntakePolicy.js';
 import { decideIntakeFields, intakeResolvedStatus } from '../src/utils/profileIntakeReview.js';
-const identityUrl='https://phocaptmt.netlify.app/.netlify/functions/profile-intake-identity';
+import { PROFILE_DOCUMENT_FIELDS, hasNewProfileFiles, replacedProfileFileIds } from '../src/utils/profileDocumentFiles.js';
+import {getStudentSchoolCode, normalizeSchoolClassName} from '../src/utils/schoolClasses.js';
+import { verifyWorkerIdentity } from './backend/bridge.mjs';
 const fail=(ok,status,message)=>{if(!ok)throw Object.assign(new Error(message),{status});};
 const hash=async value=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)))].map(x=>x.toString(16).padStart(2,'0')).join('');
 const rowView=row=>({id:row.id,schoolCode:row.school_code,schoolYear:row.school_year,grade:String(row.grade),accessCode:row.access_code,
@@ -21,17 +23,7 @@ const aggregateOverrides=rows=>{
   }
   return [...records.values()];
 };
-async function authenticate(payload,admin,fetchImpl){
-  const response=await fetchImpl(identityUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:admin?'admin':'student',
-    adminSessionToken:payload.adminSessionToken || '',staffSessionToken:payload.staffSessionToken || '',studentSessionToken:payload.studentSessionToken || ''}),signal:AbortSignal.timeout(22000)});
-  let result;try{result=await response.json();}catch{throw Object.assign(new Error('Máy chủ xác thực chưa phản hồi đúng.'),{status:502});}
-  fail(response.ok,[401,403].includes(response.status)?response.status:503,result.error || 'Chưa xác thực được tài khoản.');
-  const actor=result.identity;
-  fail(actor?.role===(admin?'admin':'student') && actor.expiresAt>Date.now(),401,'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.');
-  if(!admin)fail(/^HS\d{3,15}$/.test(actor.accessCode || '') && ['NAN','TQK'].includes(actor.schoolCode) && /^20\d{2}-20\d{2}$/.test(actor.schoolYear || '') && /^[1-9]/.test(actor.className || ''),401,'Phiên học sinh chưa có đủ phạm vi hồ sơ.');
-  return actor;
-}
-export async function handleProfileIntake(request,env,{fetchImpl=fetch,now=Date.now}={}){
+export async function handleProfileIntake(request,env,{fetchImpl=fetch,now=Date.now,authenticate=verifyWorkerIdentity}={}){
   const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
   try{
     const url=new URL(request.url);
@@ -45,7 +37,7 @@ export async function handleProfileIntake(request,env,{fetchImpl=fetch,now=Date.
     let payload;try{payload=JSON.parse(new TextDecoder().decode(bytes) || '{}');}catch{return reply(400,{error:'JSON không hợp lệ.'});}
     fail(payload && typeof payload==='object' && !Array.isArray(payload) && ['check','mine','submit','list','count','review','applied','apply','overrides','profile'].includes(payload.action),400,'Thao tác không hợp lệ.');
     const adminAction=['list','count','review','applied','apply','overrides'].includes(payload.action);
-    const actor=await authenticate(payload,adminAction,fetchImpl);
+    const actor=await authenticate(payload,adminAction?'admin':'student',{env,fetchImpl,now});
     fail(env.PROFILE_INTAKE,503,'Nơi tiếp nhận hồ sơ chưa sẵn sàng. Nội dung đang nhập được giữ lại; hãy thử lại sau.');
     const db=env.PROFILE_INTAKE;
     if(['review','applied','apply'].includes(payload.action)){
@@ -68,6 +60,31 @@ export async function handleProfileIntake(request,env,{fetchImpl=fetch,now=Date.
         next={...review,appliedFields:[...new Set([...review.appliedFields,...keys])]};
       }
       const stamp=now(),operation=crypto.randomUUID(),version=review.version+1,status=intakeResolvedStatus(row,next);
+      const coreTable=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='core_state'").bind().first();
+      const coreState=coreTable?await db.prepare('SELECT revision,status FROM core_state WHERE id=1').bind().first():null;
+      fail(coreState?.status!=='frozen' || !['apply','applied'].includes(payload.action),423,'Đang đối chiếu hồ sơ để chuyển nguồn dữ liệu. Yêu cầu và quyết định duyệt được giữ lại; thử lưu sau ít phút.');
+      let coreProfile;
+      if(coreState?.status==='ready' && ['apply','applied'].includes(payload.action)){
+        fail(payload.action==='apply',409,'Hồ sơ chính đã chuyển sang Cloudflare. Tải lại trang trước khi duyệt.');
+        const candidates=await db.prepare("SELECT id,body FROM core_documents WHERE collection_name='students' AND school_year=? AND school_code=? AND access_code=? LIMIT 3").bind(row.schoolYear,row.schoolCode,row.accessCode).all();
+        fail(candidates.results?.length===1,409,'Chưa xác định được duy nhất hồ sơ chính. Quyết định duyệt được giữ lại.');
+        coreProfile=candidates.results[0];const body=JSON.parse(coreProfile.body);
+        fail(body.status!=='dropped' && getStudentSchoolCode(body)===row.schoolCode,409,'Hồ sơ đã đổi trạng thái. Tải lại trước khi duyệt.');
+        const config=JSON.parse((await db.prepare("SELECT body FROM core_documents WHERE collection_name='settings' AND id='global'").first())?.body || '{}');
+        fail(!config.maintenance?.active && !config.inputYearLocks?.[row.schoolYear],423,'Hồ sơ đang bảo trì hoặc năm học đã khóa. Chưa lưu thay đổi.');
+        const syncRevision=Number(body.syncRevision || 0)+1,jobId=`${coreProfile.id}--${operation}`,studentKey=body.studentKey || body.accessCode || `student-${coreProfile.id}`;
+        const updatedBody={...body,...Object.fromEntries(keys.map(key=>[key,row.changes[key]])),studentKey,updatedAt:stamp,syncRevision,sheetSync:{status:body.historicalRecovery?'web_only':'pending',jobId,updatedAt:stamp}};
+        const cleanupFields=PROFILE_DOCUMENT_FIELDS.flatMap(fieldKey=>{
+          if(!keys.includes(fieldKey) || !hasNewProfileFiles(body[fieldKey],updatedBody[fieldKey]))return [];
+          const fileIds=replacedProfileFileIds(body[fieldKey],updatedBody[fieldKey]);
+          return fileIds.length?[{fieldKey,expectedValue:updatedBody[fieldKey],fileIds}]:[];
+        });
+        if(cleanupFields.length)updatedBody.sheetSync.cleanupJobId=jobId;
+        coreProfile.next=JSON.stringify(updatedBody);
+        coreProfile.syncJob=body.historicalRecovery?null:{id:jobId,body:JSON.stringify({studentId:coreProfile.id,studentKey,revision:syncRevision,status:'pending',createdAt:stamp,actor:'profile-review'})};
+        coreProfile.cleanupJob=cleanupFields.length?{id:jobId,body:JSON.stringify({studentId:coreProfile.id,studentKey,studentName:updatedBody.fullName || '',schoolCode:updatedBody.schoolCode || '',className:updatedBody.className || '',grade:updatedBody.grade || '',educationLevel:updatedBody.educationLevel || '',fields:cleanupFields,fileIds:[...new Set(cleanupFields.flatMap(item=>item.fileIds))],status:'pending',createdAt:stamp,actor:'profile-review'})}:null;
+        coreProfile.meta={schoolYear:updatedBody.schoolYear || '',schoolCode:getStudentSchoolCode(updatedBody),className:normalizeSchoolClassName(updatedBody.className || ''),studentId:coreProfile.id};
+      }
       await db.prepare('INSERT OR IGNORE INTO profile_intake_reviews (request_id) VALUES (?)').bind(row.id).run();
       const statements=[
         db.prepare('UPDATE profile_intake_reviews SET version=?,decisions_json=?,applied_json=?,updated_at=?,last_operation=? WHERE request_id=? AND version=?')
@@ -76,8 +93,15 @@ export async function handleProfileIntake(request,env,{fetchImpl=fetch,now=Date.
         db.prepare('INSERT INTO profile_intake_review_events (id,request_id,version,action,fields_json,created_at) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM profile_intake_reviews WHERE request_id=? AND last_operation=?)')
           .bind(operation,row.id,version,payload.action==='review'?payload.decision:payload.action==='apply'?'cloudflare-applied':'applied',JSON.stringify(keys),stamp,row.id,operation)
       ];
+      if(coreProfile){
+        statements.unshift(db.prepare('INSERT INTO core_commits(id,expected_revision,valid,created_at,actor_id) VALUES (?,?,(SELECT CASE WHEN revision=? AND status=\'ready\' THEN 1 ELSE 0 END FROM core_state WHERE id=1),?,?)').bind(operation,coreState.revision,coreState.revision,stamp,'profile-review'));
+        statements.push(db.prepare("UPDATE core_documents SET body=?,revision=? WHERE collection_name='students' AND id=? AND EXISTS (SELECT 1 FROM profile_intake_reviews WHERE request_id=? AND last_operation=?)").bind(coreProfile.next,coreState.revision+1,coreProfile.id,row.id,operation));
+        if(coreProfile.syncJob)statements.push(db.prepare("INSERT OR REPLACE INTO core_documents(collection_name,id,school_year,school_code,class_name,student_id,access_code,body,revision) SELECT 'student_sync_jobs',?,?,?,?,?,'',?,? WHERE EXISTS (SELECT 1 FROM profile_intake_reviews WHERE request_id=? AND last_operation=?)").bind(coreProfile.syncJob.id,coreProfile.meta.schoolYear,coreProfile.meta.schoolCode,coreProfile.meta.className,coreProfile.meta.studentId,coreProfile.syncJob.body,coreState.revision+1,row.id,operation));
+        if(coreProfile.cleanupJob)statements.push(db.prepare("INSERT OR REPLACE INTO core_documents(collection_name,id,school_year,school_code,class_name,student_id,access_code,body,revision) SELECT 'student_file_cleanup_jobs',?,?,?,?,?,'',?,? WHERE EXISTS (SELECT 1 FROM profile_intake_reviews WHERE request_id=? AND last_operation=?)").bind(coreProfile.cleanupJob.id,coreProfile.meta.schoolYear,coreProfile.meta.schoolCode,coreProfile.meta.className,coreProfile.meta.studentId,coreProfile.cleanupJob.body,coreState.revision+1,row.id,operation));
+        statements.push(db.prepare('UPDATE core_state SET revision=revision+1 WHERE id=1 AND EXISTS (SELECT 1 FROM profile_intake_reviews WHERE request_id=? AND last_operation=?)').bind(row.id,operation));
+      }
       const results=await db.batch(statements);
-      fail(results[0]?.meta?.changes===1,409,'Yêu cầu vừa thay đổi. Quyết định hiện có được giữ nguyên; hãy tải lại.');
+      fail(results[coreProfile?1:0]?.meta?.changes===1,409,'Yêu cầu vừa thay đổi. Quyết định hiện có được giữ nguyên; hãy tải lại.');
       return reply(200,{request:rowView(await db.prepare(`${selectRows} WHERE p.id=?`).bind(row.id).first())});
     }
     if(payload.action==='overrides'){
@@ -85,14 +109,16 @@ export async function handleProfileIntake(request,env,{fetchImpl=fetch,now=Date.
       fail(!schoolYear || /^20\d{2}-20\d{2}$/.test(schoolYear),400,'Năm học không hợp lệ.');
       const level=payload.level==='primary'?' AND grade BETWEEN 1 AND 5':payload.level==='thcs'?' AND grade BETWEEN 6 AND 9':'';
       const rows=schoolYear
-        ? await db.prepare(`SELECT p.school_code,p.school_year,p.grade,p.access_code,p.changes_json,r.decisions_json,r.applied_json,e.fields_json AS overlay_fields,e.created_at AS overlay_created_at FROM profile_intake p JOIN profile_intake_reviews r ON r.request_id=p.id JOIN profile_intake_review_events e ON e.request_id=p.id WHERE p.school_year=? AND e.action='cloudflare-applied'${level} ORDER BY e.created_at ASC LIMIT 5000`).bind(schoolYear).all()
-        : await db.prepare(`SELECT p.school_code,p.school_year,p.grade,p.access_code,p.changes_json,r.decisions_json,r.applied_json,e.fields_json AS overlay_fields,e.created_at AS overlay_created_at FROM profile_intake p JOIN profile_intake_reviews r ON r.request_id=p.id JOIN profile_intake_review_events e ON e.request_id=p.id WHERE e.action='cloudflare-applied'${level} ORDER BY e.created_at ASC LIMIT 5000`).all();
+        ? await db.prepare(`SELECT p.school_code,p.school_year,p.grade,p.access_code,p.changes_json,r.decisions_json,r.applied_json,e.fields_json AS overlay_fields,e.created_at AS overlay_created_at FROM profile_intake p JOIN profile_intake_reviews r ON r.request_id=p.id JOIN profile_intake_review_events e ON e.request_id=p.id WHERE p.school_year=? AND e.action='cloudflare-applied'${level} ORDER BY e.created_at ASC,e.rowid ASC LIMIT 5001`).bind(schoolYear).all()
+        : await db.prepare(`SELECT p.school_code,p.school_year,p.grade,p.access_code,p.changes_json,r.decisions_json,r.applied_json,e.fields_json AS overlay_fields,e.created_at AS overlay_created_at FROM profile_intake p JOIN profile_intake_reviews r ON r.request_id=p.id JOIN profile_intake_review_events e ON e.request_id=p.id WHERE e.action='cloudflare-applied'${level} ORDER BY e.created_at ASC,e.rowid ASC LIMIT 5001`).all();
+      fail((rows.results || []).length<=5000,409,'Có quá nhiều lượt cập nhật hồ sơ để tải đầy đủ trong một lần. Cần phân trang dữ liệu trước khi đối chiếu; danh sách chưa được xác nhận là đầy đủ.');
       return reply(200,{overrides:aggregateOverrides(rows.results || [])});
     }
     if(payload.action==='profile'){
       fail(actor.role==='student',403,'Chỉ học sinh mới xem được hồ sơ của mình.');
       const owner=await hash(JSON.stringify([actor.schoolCode,actor.schoolYear,actor.accessCode]));
-      const rows=await db.prepare(`SELECT p.school_code,p.school_year,p.grade,p.access_code,p.changes_json,r.decisions_json,r.applied_json,e.fields_json AS overlay_fields,e.created_at AS overlay_created_at FROM profile_intake p JOIN profile_intake_reviews r ON r.request_id=p.id JOIN profile_intake_review_events e ON e.request_id=p.id WHERE p.owner_key=? AND e.action='cloudflare-applied' ORDER BY e.created_at ASC LIMIT 500`).bind(owner).all();
+      const rows=await db.prepare(`SELECT p.school_code,p.school_year,p.grade,p.access_code,p.changes_json,r.decisions_json,r.applied_json,e.fields_json AS overlay_fields,e.created_at AS overlay_created_at FROM profile_intake p JOIN profile_intake_reviews r ON r.request_id=p.id JOIN profile_intake_review_events e ON e.request_id=p.id WHERE p.owner_key=? AND e.action='cloudflare-applied' ORDER BY e.created_at ASC,e.rowid ASC LIMIT 501`).bind(owner).all();
+      fail((rows.results || []).length<=500,409,'Chưa tải đủ lịch sử cập nhật hồ sơ. Vui lòng liên hệ nhà trường để đối chiếu.');
       const override=aggregateOverrides(rows.results || [])[0];
       return reply(200,{fields:override?.fields || {},updatedAt:override?.updatedAt || 0});
     }
