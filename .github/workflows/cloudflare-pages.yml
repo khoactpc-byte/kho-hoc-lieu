@@ -1,6 +1,9 @@
 name: Update Cloudflare website
 
 on:
+  push:
+    branches:
+      - codex/cloudflare-live
   workflow_dispatch:
     inputs:
       commit_sha:
@@ -31,12 +34,12 @@ jobs:
       - name: Check out the Cloudflare website branch
         uses: actions/checkout@v6
         with:
-          ref: refs/heads/codex/cloudflare-live
+          ref: ${{ (github.event_name == 'push' && github.sha) || 'refs/heads/codex/cloudflare-live' }}
           persist-credentials: false
 
       - name: Verify the requested commit
         env:
-          EXPECTED_COMMIT: ${{ inputs.commit_sha }}
+          EXPECTED_COMMIT: ${{ (github.event_name == 'push' && github.sha) || github.event.inputs.commit_sha }}
         run: |
           if [[ ! "$EXPECTED_COMMIT" =~ ^[0-9a-f]{40}$ ]] || [[ "$(git rev-parse HEAD)" != "$EXPECTED_COMMIT" ]]; then
             echo 'The requested SHA must match the current codex/cloudflare-live branch tip.'
@@ -81,7 +84,7 @@ jobs:
 
       - name: Record the release files and checksums
         env:
-          EXPECTED_COMMIT: ${{ inputs.commit_sha }}
+          EXPECTED_COMMIT: ${{ (github.event_name == 'push' && github.sha) || github.event.inputs.commit_sha }}
         run: |
           release="$RUNNER_TEMP/cloudflare-release"
           mkdir -p "$release"
@@ -94,12 +97,12 @@ jobs:
       - name: Save the verified release package
         uses: actions/upload-artifact@v4
         with:
-          name: cloudflare-${{ inputs.commit_sha }}
+          name: cloudflare-${{ (github.event_name == 'push' && github.sha) || github.event.inputs.commit_sha }}
           path: ${{ runner.temp }}/cloudflare-release/
           if-no-files-found: error
 
   deploy:
-    if: ${{ inputs.publish }}
+    if: ${{ github.event_name == 'push' || github.event.inputs.publish == 'true' || github.event.inputs.publish == true }}
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -107,13 +110,13 @@ jobs:
       - name: Download the package from this run
         uses: actions/download-artifact@v4
         with:
-          name: cloudflare-${{ inputs.commit_sha }}
+          name: cloudflare-${{ (github.event_name == 'push' && github.sha) || github.event.inputs.commit_sha }}
           path: release
 
       - name: Verify and extract the website package
         working-directory: release
         env:
-          EXPECTED_COMMIT: ${{ inputs.commit_sha }}
+          EXPECTED_COMMIT: ${{ (github.event_name == 'push' && github.sha) || github.event.inputs.commit_sha }}
         run: |
           sha256sum -c SHA256SUMS
           test "$(cat commit.txt)" = "$EXPECTED_COMMIT"
